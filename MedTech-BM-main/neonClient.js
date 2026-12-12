@@ -1,90 +1,40 @@
-async function callDbApi(payload) {
-  try {
-    const res = await fetch('/api/db', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      return { data: null, error: new Error(json.error || res.statusText) };
-    }
-    return { data: json.data ?? null, error: null };
-  } catch (error) {
-    return { data: null, error };
+async function requestDb(payload) {
+  const response = await fetch('/api/db', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+
+  const json = await response.json();
+  if (!response.ok || json.error) {
+    return { data: null, error: json.error || { message: 'Erro na comunicação com o banco.' } };
   }
+  return { data: json.data, error: null };
 }
 
 export const neonDb = {
   from(table) {
     return {
-      select(columns = '*') {
-        const filters = [];
-        let single = false;
-
-        const builder = {
-          eq(column, value) {
-            filters.push({ column, value });
-            return builder;
-          },
-          maybeSingle() {
-            single = true;
-            return builder;
-          },
-          then(resolve) {
-            return callDbApi({ action: 'select', table, columns, filters, single }).then(resolve);
-          },
-        };
-        return builder;
+      async select() {
+        return requestDb({ action: 'select', table });
       },
-
-      insert(rows) {
-        let single = false;
-
-        const builder = {
-          select() {
-            return builder;
-          },
-          single() {
-            single = true;
-            return builder;
-          },
-          then(resolve) {
-            return callDbApi({ action: 'insert', table, rows, single }).then(resolve);
-          },
-        };
-        return builder;
+      async insert(data) {
+        return requestDb({ action: 'insert', table, data });
       },
-
-      update(values) {
-        const filters = [];
-
-        const builder = {
-          eq(column, value) {
-            filters.push({ column, value });
-            return builder;
-          },
-          then(resolve) {
-            return callDbApi({ action: 'update', table, values, filters }).then(resolve);
-          },
+      update(data) {
+        return {
+          async eq(column, value) {
+            return requestDb({ action: 'update', table, data, match: { [column]: value } });
+          }
         };
-        return builder;
       },
-
       delete() {
-        const filters = [];
-
-        const builder = {
-          eq(column, value) {
-            filters.push({ column, value });
-            return builder;
-          },
-          then(resolve) {
-            return callDbApi({ action: 'delete', table, filters }).then(resolve);
-          },
+        return {
+          async eq(column, value) {
+            return requestDb({ action: 'delete', table, match: { [column]: value } });
+          }
         };
-        return builder;
-      },
+      }
     };
-  },
+  }
 };

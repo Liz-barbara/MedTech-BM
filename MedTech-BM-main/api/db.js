@@ -32,17 +32,15 @@ export default async function handler(req, res) {
       const json = await response.json();
       const listaBruta = json?.estabelecimentos || [];
 
-      // Tipos de estabelecimento no CNES:
-      // 01 = Posto de Saúde, 02 = Centro de Saúde/UBS, 04 = Policlínica,
-      // 05 = Hospital Geral, 15 = Unidade Mista, 70 = CAPS, 73 = Pronto Atendimento / UPA
       const TIPOS_PUBLICOS_PERMITIDOS = new Set([1, 2, 4, 5, 15, 70, 73]);
 
       const unidades = listaBruta
         .filter((est) => {
           const tipo = Number(est.codigo_tipo_unidade);
-          const atendeSus = String(est.estabelecimento_faz_atendimento_ambulatorial_sus || '').toUpperCase() === 'SIM' ||
-                            Number(est.codigo_esfera_administrativa) === 3 || // Municipal
-                            Number(est.codigo_esfera_administrativa) === 2;   // Estadual
+          const atendeSus =
+            String(est.estabelecimento_faz_atendimento_ambulatorial_sus || '').toUpperCase() === 'SIM' ||
+            Number(est.codigo_esfera_administrativa) === 3 ||
+            Number(est.codigo_esfera_administrativa) === 2;
           const nome = (est.nome_fantasia || est.nome_razao_social || '').toUpperCase();
           const ehPostoPorNome = /(UBS|USF|ESF|PSF|UPA|POSTO|POLICLINICA|CAPS|SANTA CASA|HOSPITAL|SAUDE DA FAMILIA)/.test(nome);
 
@@ -74,7 +72,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ data: unidades, error: null });
     }
 
-    // OPERAÇÕES PADRÃO DO BANCO DE DADOS NEON
+    // OPERAÇÕES DO BANCO DE DADOS NEON (USANDO sql.query PARA QUERIES DINÂMICAS)
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) {
       return res.status(500).json({ error: { message: 'DATABASE_URL não configurada na Vercel.' } });
@@ -83,7 +81,7 @@ export default async function handler(req, res) {
     const sql = neon(databaseUrl);
 
     if (action === 'select') {
-      const rows = await sql(`SELECT * FROM ${table}`);
+      const rows = await sql.query(`SELECT * FROM ${table}`);
       return res.status(200).json({ data: rows, error: null });
     }
 
@@ -96,7 +94,7 @@ export default async function handler(req, res) {
         const values = Object.values(item);
         const placeholders = keys.map((_, i) => `$${i + 1}`).join(', ');
         const query = `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${placeholders}) RETURNING *`;
-        const inserted = await sql(query, values);
+        const inserted = await sql.query(query, values);
         if (inserted && inserted[0]) resultados.push(inserted[0]);
       }
 
@@ -110,7 +108,7 @@ export default async function handler(req, res) {
       const matchKey = Object.keys(match)[0];
       const matchVal = match[matchKey];
       const query = `UPDATE ${table} SET ${setClause} WHERE ${matchKey} = $${keys.length + 1} RETURNING *`;
-      const updated = await sql(query, [...values, matchVal]);
+      const updated = await sql.query(query, [...values, matchVal]);
       return res.status(200).json({ data: updated, error: null });
     }
 
@@ -118,7 +116,7 @@ export default async function handler(req, res) {
       const matchKey = Object.keys(match)[0];
       const matchVal = match[matchKey];
       const query = `DELETE FROM ${table} WHERE ${matchKey} = $1 RETURNING *`;
-      const deleted = await sql(query, [matchVal]);
+      const deleted = await sql.query(query, [matchVal]);
       return res.status(200).json({ data: deleted, error: null });
     }
 

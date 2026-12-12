@@ -51,18 +51,20 @@ const TIPOS_EXAMES = [
 
 const UNIDADES_FALLBACK = [
   { id: 1, nome: 'UBS Centro - Barra Mansa', usuario: 'admin.centro', senha: '123' },
-  { id: 2, nome: 'UBS Ano Bom - Barra Mansa', usuario: 'admin.anobom', senha: '123' }
+  { id: 2, nome: 'UBS Ano Bom - Barra Mansa', usuario: 'admin.anobom', senha: '123' },
+  { id: 3, nome: 'UBS Vila Maria - Barra Mansa', usuario: 'admin.vilamaria', senha: '123' },
+  { id: 4, nome: 'UPA 24h - Barra Mansa', usuario: 'admin.upa', senha: '123' }
 ];
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState(null); // null, 'citizen', 'admin'
-  const [selectedProfile, setSelectedProfile] = useState(null); // null, 'citizen', 'admin'
+  const [currentUser, setCurrentUser] = useState(null);
+  const [selectedProfile, setSelectedProfile] = useState(null);
   const [authMode, setAuthMode] = useState('login');
   const [currentTab, setCurrentTab] = useState('solicitar');
 
   const [showPassword, setShowPassword] = useState(false);
 
-  // ESTADOS SINCRONIZADOS COM NEON
+  // ESTADOS SINCRONIZADOS COM NEON E API CNES
   const [dbCidadaos, setDbCidadaos] = useState([]);
   const [dbPostos, setDbPostos] = useState(UNIDADES_FALLBACK);
   const [gradesDisponiveis, setGradesDisponiveis] = useState([]);
@@ -104,22 +106,78 @@ export default function App() {
   const [novaGrade, setNovaGrade] = useState({ categoria: 'Consulta', especialidade: ESPECIALIDADES_CONSULTA[0], medico: '', data: '', horario: '08:00', vagas: 10 });
 
   useEffect(() => {
-    fetchPostosneonDb();
+    fetchPostosUnificados();
     fetchCidadaosneonDb();
     fetchAgendamentosneonDb();
     fetchGradesneonDb();
     fetchExamesneonDb();
   }, []);
 
-  async function fetchPostosneonDb() {
+  // PUXA POSTOS DO BANCO + API PÚBLICA CNES (MINISTÉRIO DA SAÚDE - BARRA MANSA IBGE 3300407)
+  async function fetchPostosUnificados() {
+    let listaFinal = [...UNIDADES_FALLBACK];
+
     try {
-      const { data } = await neonDb.from('postos_saude').select('*');
-      if (data && data.length > 0) {
-        setDbPostos(data);
-        setSolicitacao(prev => ({ ...prev, posto: data[0].nome }));
+      const { data: postosBanco } = await neonDb.from('postos_saude').select('*');
+      if (postosBanco && postosBanco.length > 0) {
+        listaFinal = [...postosBanco];
       }
     } catch (err) {
-      console.error("Erro ao carregar postos:", err);
+      console.error("Erro ao carregar postos do banco:", err);
+    }
+
+    try {
+      const resCnes = await fetch('https://apidadosabertos.saude.gov.br/cnes/estabelecimentos?codigo_municipio=330040&limit=100');
+      if (resCnes.ok) {
+        const jsonCnes = await resCnes.json();
+        const estabelecimentos = jsonCnes?.estabelecimentos || [];
+        
+        const unidadesSus = estabelecimentos
+          .filter(est => {
+            const nome = (est.nome_fantasia || est.nome_razao_social || '').toUpperCase();
+            return (
+              nome.includes('UBS') || 
+              nome.includes('USF') || 
+              nome.includes('ESF') || 
+              nome.includes('UPA') || 
+              nome.includes('POSTO') || 
+              nome.includes('CLINICA') || 
+              nome.includes('POLICLINICA') ||
+              nome.includes('SAUDE')
+            );
+          })
+          .map((est, idx) => {
+            const nomeBruto = (est.nome_fantasia || est.nome_razao_social || '').trim();
+            const nomeFormatado = nomeBruto
+              .toLowerCase()
+              .replace(/(?:^|\s)\S/g, l => l.toUpperCase())
+              .replace(/\bUbs\b/g, 'UBS')
+              .replace(/\bUsf\b/g, 'USF')
+              .replace(/\bEsf\b/g, 'ESF')
+              .replace(/\bUpa\b/g, 'UPA');
+            return {
+              id: est.codigo_cnes || (1000 + idx),
+              nome: `${nomeFormatado} - Barra Mansa`,
+              usuario: `cnes.${est.codigo_cnes || idx}`,
+              senha: '123'
+            };
+          });
+
+        const nomesExistentes = new Set(listaFinal.map(p => p.nome.toLowerCase()));
+        unidadesSus.forEach(u => {
+          if (!nomesExistentes.has(u.nome.toLowerCase())) {
+            nomesExistentes.add(u.nome.toLowerCase());
+            listaFinal.push(u);
+          }
+        });
+      }
+    } catch (err) {
+      console.warn("API CNES indisponível no momento, mantendo lista local/banco:", err);
+    }
+
+    setDbPostos(listaFinal);
+    if (listaFinal.length > 0) {
+      setSolicitacao(prev => ({ ...prev, posto: listaFinal[0].nome }));
     }
   }
 
@@ -227,6 +285,7 @@ export default function App() {
     }
   }
 
+  // ABRE DIRETO NO WHATSAPP WEB OU APP SEM TELA INTERMEDIÁRIA DE PERMISSÃO
   const dispararNotificacaoStatus = (item, status, motivoRecusa = '') => {
     const dataBr = formatarDataBR(item.data);
     let msg = '';
@@ -241,7 +300,13 @@ export default function App() {
     const telBruto = item.telefone || cidEncontrado?.telefone || '';
     const telLimpo = telBruto.replace(/\D/g, '');
     const telCompleto = telLimpo ? (telLimpo.startsWith('55') && telLimpo.length >= 12 ? telLimpo : `55${telLimpo}`) : '';
-    const linkWpp = telCompleto ? `https://wa.me/${telCompleto}?text=${encodeURIComponent(msg)}` : '';
+    
+    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const linkWpp = telCompleto 
+      ? (isMobile 
+          ? `whatsapp://send?phone=${telCompleto}&text=${encodeURIComponent(msg)}` 
+          : `https://web.whatsapp.com/send?phone=${telCompleto}&text=${encodeURIComponent(msg)}`)
+      : '';
 
     setMensagemWppAuto(msg);
     setUrlWppAuto(linkWpp);
@@ -260,23 +325,23 @@ export default function App() {
     const senhaDigitada = (formCitizen.senha || "").trim();
 
     if (!cpfDigitado || !senhaDigitada) {
-      return alert("Preencha o CPF e a Senha para entrar.");
+      return alert("Preencha o CPF e a Senha.");
     }
 
     try {
       const { data, error: erroLogin } = await neonDb.from("cidadaos").select("*");
-      if (erroLogin) return alert("Erro ao buscar cidadãos no banco: " + erroLogin.message);
+      if (erroLogin) return alert("Erro ao conectar ao banco.");
       
       const lista = data || [];
       const encontrado = lista.find(u => limparNumeros(u.cpf) === cpfDigitado);
 
       if (!encontrado) {
-        return alert("CPF não cadastrado! Clique na aba 'Cadastrar' para criar seu acesso.");
+        return alert("CPF não cadastrado.");
       }
 
       const senhaBanco = String(encontrado.senha_hash || encontrado.senha || "").trim();
       if (senhaBanco && senhaBanco !== senhaDigitada) {
-        return alert("Senha incorreta! Verifique sua senha e tente novamente.");
+        return alert("Senha incorreta.");
       }
 
       const userMapeado = {
@@ -295,16 +360,16 @@ export default function App() {
       setCurrentTab("solicitar");
       await fetchAgendamentosneonDb();
     } catch (err) {
-      alert("Erro ao conectar no banco para login: " + err.message);
+      alert("Erro ao realizar login.");
     }
   };
 
-  // CADASTRO LIVRE DO CIDADÃO (EXIGE CONFIRMAÇÃO NO MODAL LGPD)
+  // CADASTRO LIVRE DO CIDADÃO
   const handleRegisterCitizen = async (e) => {
     e.preventDefault();
     if (!formCitizen.lgpdAceite) {
       setModalLgpdOpen(true);
-      return alert('Você precisa ler e confirmar os termos da LGPD antes de concluir o cadastro.');
+      return;
     }
     
     try {
@@ -322,11 +387,11 @@ export default function App() {
       if (error) throw error;
       
       await fetchCidadaosneonDb();
-      alert('Cadastro realizado com sucesso! Agora faça seu login usando CPF e Senha.');
+      alert('Cadastrado com sucesso!');
       setFormCitizen(prev => ({ ...prev, senha: '', lgpdAceite: false }));
       setAuthMode('login');
     } catch (err) {
-      alert('Erro ao cadastrar cidadão: ' + err.message);
+      alert('Erro ao cadastrar.');
     }
   };
 
@@ -343,7 +408,7 @@ export default function App() {
       );
 
       if (!posto) {
-        return alert('Acesso negado! Usuário ou senha do posto inválidos. Utilize apenas as credenciais fornecidas pela coordenação.');
+        return alert('Usuário ou senha inválidos.');
       }
 
       setLoggedUserData({
@@ -356,7 +421,7 @@ export default function App() {
       await fetchAgendamentosneonDb();
       await fetchGradesneonDb();
     } catch (err) {
-      alert('Erro ao validar credenciais do posto: ' + err.message);
+      alert('Erro ao acessar unidade.');
     }
   };
 
@@ -387,7 +452,7 @@ export default function App() {
 
   const handleConfirmarRecusa = async (e) => {
     e.preventDefault();
-    if (!textoMotivoRecusa.trim()) return alert('Informe o motivo do indeferimento!');
+    if (!textoMotivoRecusa.trim()) return alert('Informe o motivo.');
 
     const itemRecusado = agendamentos.find(a => a.id === agendamentoRecusaId);
     
@@ -405,7 +470,7 @@ export default function App() {
     try {
       await neonDb.from('agendamentos').update({ confirmacao_cidadao: 'confirmado' }).eq('id', id);
       setAgendamentos(agendamentos.map(a => a.id === id ? { ...a, confirmacaoCidadao: 'confirmado' } : a));
-      alert('Sua presença foi CONFIRMADA!');
+      alert('Presença confirmada com sucesso!');
     } catch (err) {
       console.error(err);
     }
@@ -419,7 +484,7 @@ export default function App() {
 
   const handleSalvarDesistencia = async (e) => {
     e.preventDefault();
-    if (!textoDesistencia.trim()) return alert('Informe a justificativa do cancelamento.');
+    if (!textoDesistencia.trim()) return alert('Informe o motivo.');
 
     try {
       await neonDb.from('agendamentos').update({ 
@@ -444,7 +509,7 @@ export default function App() {
     }));
 
     setModalDesistenciaOpen(false);
-    alert('Desistência registrada!');
+    alert('Cancelado com sucesso!');
   };
 
   // CHAT E IA
@@ -492,7 +557,7 @@ export default function App() {
     };
 
     setMensagensChat(prev => [...prev, msgHumano]);
-    alert(`Sua conversa foi transferida para a fila de atendimento humano da unidade: ${solicitacao.posto}!`);
+    alert('Solicitação enviada com sucesso!');
   };
 
   const handleSendChatPosto = (e) => {
@@ -521,13 +586,13 @@ export default function App() {
     e.preventDefault();
     const atualizados = dbCidadaos.map(u => u.cpf === loggedUserData.cpf ? loggedUserData : u);
     setDbCidadaos(atualizados);
-    alert('Perfil atualizado!');
+    alert('Salvo com sucesso!');
   };
 
   const handleUploadLaudo = async (e) => {
     e.preventDefault();
-    if (!novoLaudo.cpf) return alert('Informe o CPF do paciente.');
-    if (!novoLaudo.arquivoAnexado) return alert('ERRO: Anexe o PDF do exame antes de enviar!');
+    if (!novoLaudo.cpf) return alert('Informe o CPF.');
+    if (!novoLaudo.arquivoAnexado) return alert('Anexe o PDF.');
 
     const novo = {
       id: Date.now(),
@@ -540,14 +605,14 @@ export default function App() {
     };
 
     setExames([novo, ...exames]);
-    alert('Laudo publicado com sucesso!');
+    alert('Enviado com sucesso!');
     setNovoLaudo({ cpf: '', tipoExame: TIPOS_EXAMES[0], arquivoAnexado: null });
   };
 
   // AGENDAMENTO SALVO NO NEON
   const handleSolicitarAgendamento = async (e) => {
     e.preventDefault();
-    if (!solicitacao.gradeIdSelecionada) return alert('Por favor, selecione uma vaga na lista.');
+    if (!solicitacao.gradeIdSelecionada) return alert('Selecione uma vaga.');
     
     const gradeEscolhida = gradesDisponiveis.find(g => g.id === parseInt(solicitacao.gradeIdSelecionada));
     const postoSelecionadoObj = dbPostos.find(p => p.nome === solicitacao.posto);
@@ -561,7 +626,7 @@ export default function App() {
     }
 
     if (!idCidadaoBanco) {
-      return alert('ERRO: Cidadão não encontrado no banco de dados. Faça o cadastro primeiro.');
+      return alert('Cidadão não encontrado.');
     }
 
     try {
@@ -588,10 +653,10 @@ export default function App() {
         await fetchGradesneonDb();
       }
       await fetchAgendamentosneonDb();
-      alert(`Solicitação gravada no banco para a unidade: ${solicitacao.posto}!`);
+      alert('Enviado com sucesso!');
       setCurrentTab('fila');
     } catch (err) {
-      alert('Erro ao salvar agendamento: ' + err.message);
+      alert('Erro ao salvar agendamento.');
     }
   };
 
@@ -611,9 +676,9 @@ export default function App() {
       ]);
       if (error) throw error;
       await fetchGradesneonDb();
-      alert(`Vagas disponibilizadas exclusivamente para ${loggedUserData.unidade}!`);
+      alert('Salvo com sucesso!');
     } catch (err) {
-      alert('Erro ao publicar grade: ' + err.message);
+      alert('Erro ao salvar.');
     }
   };
 
@@ -709,7 +774,6 @@ export default function App() {
                 </div>
 
                 {authMode === 'login' ? (
-                  /* LOGIN DO CIDADÃO: SOMENTE CPF E SENHA */
                   <form onSubmit={handleLoginCitizen} className="space-y-4">
                     <div>
                       <label className="block text-xs font-semibold text-slate-600 mb-1">CPF</label>
@@ -743,7 +807,6 @@ export default function App() {
                     </button>
                   </form>
                 ) : (
-                  /* CADASTRO DO CIDADÃO COM MODAL LGPD OBRIGATÓRIO */
                   <form onSubmit={handleRegisterCitizen} className="space-y-3">
                     <input type="text" placeholder="Nome Completo" value={formCitizen.nome} onChange={e => setFormCitizen({...formCitizen, nome: e.target.value})} className="w-full border rounded-lg p-2 text-sm text-slate-800" required />
                     <input type="text" placeholder="CPF" value={formCitizen.cpf} onChange={e => setFormCitizen({...formCitizen, cpf: e.target.value})} className="w-full border rounded-lg p-2 text-sm text-slate-800" required />
@@ -754,7 +817,6 @@ export default function App() {
                       <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-3 top-2.5 text-slate-400">{showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}</button>
                     </div>
 
-                    {/* CAIXA LGPD QUE ABRE O MODAL DE LEITURA E CONFIRMAÇÃO */}
                     <div 
                       onClick={() => {
                         if (!formCitizen.lgpdAceite) {
@@ -842,7 +904,7 @@ export default function App() {
           </div>
         )}
 
-        {/* MODAL EXPLICATIVO DA LGPD (ABRE ANTES DO LOGIN) */}
+        {/* MODAL EXPLICATIVO DA LGPD */}
         {modalLgpdOpen && (
           <div className="fixed inset-0 bg-black/75 flex items-center justify-center p-4 z-50">
             <div className="bg-white w-full max-w-lg rounded-2xl p-6 text-slate-800 shadow-2xl border-t-8 border-[#0056b3]">
@@ -959,7 +1021,7 @@ export default function App() {
                   <form onSubmit={handleSolicitarAgendamento} className="space-y-4">
                     <div className="bg-blue-50/60 p-4 rounded-xl border border-blue-100">
                       <label className="block text-xs font-bold text-[#0056b3] mb-1 flex items-center gap-1.5">
-                        <Building2 className="w-4 h-4" /> Selecione o Posto / Unidade de Saúde Desejada:
+                        <Building2 className="w-4 h-4" /> Selecione o Posto / Unidade de Saúde Desejada ({dbPostos.length} unidades):
                       </label>
                       <select 
                         value={solicitacao.posto} 
@@ -1086,7 +1148,7 @@ export default function App() {
                         <h4 className="font-bold text-sm">{ex.exame}</h4>
                         <p className="text-xs text-slate-500">{ex.local} • {formatarDataBR(ex.data)}</p>
                       </div>
-                      <button onClick={() => alert(`Baixando ${ex.arquivo}...`)} className="bg-[#0056b3] text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">
+                      <button onClick={() => alert('Download iniciado!')} className="bg-[#0056b3] text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">
                         <Download className="w-4 h-4" /> Baixar PDF
                       </button>
                     </div>
@@ -1421,7 +1483,7 @@ export default function App() {
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
           <div className="bg-slate-900 border border-slate-700 w-full max-w-md rounded-xl p-5 text-slate-100 shadow-2xl">
             <h3 className="font-bold text-emerald-400 text-base mb-2 flex items-center gap-2">
-              <Phone className="w-5 h-5" /> Notificação Enviada
+              <Phone className="w-5 h-5" /> Enviado com sucesso!
             </h3>
             <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 text-xs text-slate-200 whitespace-pre-wrap font-mono mb-4">
               {mensagemWppAuto}

@@ -50,14 +50,18 @@ export default async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const { action, table, data, match } = body;
+    const action = body.action || req.query?.action;
+    const table = body.table || req.query?.table;
+    // Aceita tanto "data" quanto "payload" ou "values" enviados pelo front-end
+    const rawData = body.data ?? body.payload ?? body.values ?? null;
+    const match = body.match || body.where || null;
 
-    // ROTA PARA LISTAR TODAS AS UNIDADES DE BARRA MANSA (CNES + LISTA COMPLETA MUNICIPAL)
-    if (action === 'cnes_bm' || req.query?.action === 'cnes_bm') {
+    // ROTA PARA LISTAR TODAS AS UNIDADES DE BARRA MANSA
+    if (action === 'cnes_bm') {
       let unidadesCnes = [];
       try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 4000);
+        const timeout = setTimeout(() => controller.abort(), 3500);
         const response = await fetch(
           'https://apidadosabertos.saude.gov.br/cnes/estabelecimentos?codigo_municipio=330040&limit=500',
           {
@@ -87,9 +91,7 @@ export default async function handler(req, res) {
               return nomeFormatado.includes('Barra Mansa') ? nomeFormatado : `${nomeFormatado} - Barra Mansa`;
             });
         }
-      } catch (_) {
-        // Segue com a lista completa de Barra Mansa caso a API do governo esteja lenta/offline
-      }
+      } catch (_) {}
 
       const unicas = Array.from(new Set([...UNIDADES_REAIS_BM, ...unidadesCnes])).sort((a, b) =>
         a.localeCompare(b, 'pt-BR')
@@ -119,21 +121,57 @@ export default async function handler(req, res) {
     }
 
     if (action === 'insert') {
-      const registros = Array.isArray(data) ? data : [data];
+      if (!rawData) {
+        return res.status(400).json({ error: { message: 'Nenhum dado enviado para inserção.' } });
+      }
+
+      const registros = Array.isArray(rawData) ? rawData : [rawData];
       const resultados = [];
 
-      // Descobre as colunas reais da tabela para nunca falhar por coluna extra (ex: posto_nome)
       const colsInfo = await sql.query(
-        `SELECT column_name FROM information_schema.columns WHERE table_name = $1`,
+        `SELECT column_name, data_type
+         FROM information_schema.columns
+         WHERE table_name = $1`,
         [table]
       );
       const colsRows = Array.isArray(colsInfo) ? colsInfo : (colsInfo?.rows || []);
-      const colunasValidas = new Set(colsRows.map((c) => c.column_name));
+      const colunasValidas = new Map(colsRows.map((c) => [c.column_name, c]));
 
       for (const item of registros) {
+        if (!item || typeof item !== 'object') continue;
+        const payload = { ...item };
+
+        // Garante que posto_id exista na tabela postos_saude antes de inserir em agendamentos
+        if (table === 'agendamentos' && payload.posto_id) {
+          try {
+            const checkPosto = await sql.query(`SELECT id FROM postos_saude WHERE id::text = $1`, [String(payload.posto_id)]);
+            const found = Array.isArray(checkPosto) ? checkPosto : (checkPosto?.rows || []);
+            if (found.length === 0) {
+              const nomePosto = payload.posto_nome || payload.posto || 'Unidade de Saúde - Barra Mansa';
+              const slug = nomePosto.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+              try {
+                const novoPosto = await sql.query(
+                  `INSERT INTO postos_saude (nome, usuario, senha) VALUES ($1, $2, $3) RETURNING id`,
+                  [nomePosto, `posto.${slug}`, 'bm2026']
+                );
+                const novoRows = Array.isArray(novoPosto) ? novoPosto : (novoPosto?.rows || []);
+                if (novoRows[0]?.id) payload.posto_id = novoRows[0].id;
+              } catch (_) {
+                const primeiroPosto = await sql.query(`SELECT id FROM postos_saude LIMIT 1`);
+                const primRows = Array.isArray(primeiroPosto) ? primeiroPosto : (primeiroPosto?.rows || []);
+                if (primRows[0]?.id) payload.posto_id = primRows[0].id;
+              }
+            }
+          } catch (_) {}
+        }
+
         const filtrado = {};
-        for (const [k, v] of Object.entries(item)) {
+        for (const [k, v] of Object.entries(payload)) {
           if (colunasValidas.size === 0 || colunasValidas.has(k)) {
+            const meta = colunasValidas.get(k);
+            if (meta && ['integer', 'bigint', 'numeric'].includes(meta.data_type) && v !== null && isNaN(Number(v))) {
+              continue;
+            }
             filtrado[k] = v;
           }
         }
@@ -147,12 +185,15 @@ export default async function handler(req, res) {
         if (rows[0]) resultados.push(rows[0]);
       }
 
-      return res.status(200).json({ data: Array.isArray(data) ? resultados : resultados[0], error: null });
+      return res.status(200).json({ data: Array.isArray(rawData) ? resultados : resultados[0], error: null });
     }
 
     if (action === 'update') {
-      const keys = Object.keys(data);
-      const values = Object.values(data);
+      if (!rawData || typeof rawData !== 'object' || !match || typeof match !== 'object') {
+        return res.status(400).json({ error: { message: 'Dados ou filtro inválidos para atualização.' } });
+      }
+      const keys = Object.keys(rawData);
+      const values = Object.values(rawData);
       const setClause = keys.map((k, i) => `${k} = $${i + 1}`).join(', ');
       const matchKey = Object.keys(match)[0];
       const matchVal = match[matchKey];
@@ -163,6 +204,9 @@ export default async function handler(req, res) {
     }
 
     if (action === 'delete') {
+      if (!match || typeof match !== 'object') {
+        return res.status(400).json({ error: { message: 'Filtro inválido para exclusão.' } });
+      }
       const matchKey = Object.keys(match)[0];
       const matchVal = match[matchKey];
       const query = `DELETE FROM ${table} WHERE ${matchKey} = $1 RETURNING *`;

@@ -113,7 +113,7 @@ export default function App() {
     fetchExamesneonDb();
   }, []);
 
-  // PUXA POSTOS DO BANCO + API PÚBLICA CNES (MINISTÉRIO DA SAÚDE - BARRA MANSA IBGE 3300407)
+// PUXA POSTOS DO BANCO NEON + TODAS AS UNIDADES PÚBLICAS DE BARRA MANSA VIA SERVIDOR (/api/db)
   async function fetchPostosUnificados() {
     let listaFinal = [...UNIDADES_FALLBACK];
 
@@ -127,52 +127,26 @@ export default function App() {
     }
 
     try {
-      const resCnes = await fetch('https://apidadosabertos.saude.gov.br/cnes/estabelecimentos?codigo_municipio=330040&limit=100');
+      const resCnes = await fetch('/api/db?action=cnes_bm');
       if (resCnes.ok) {
         const jsonCnes = await resCnes.json();
-        const estabelecimentos = jsonCnes?.estabelecimentos || [];
-        
-        const unidadesSus = estabelecimentos
-          .filter(est => {
-            const nome = (est.nome_fantasia || est.nome_razao_social || '').toUpperCase();
-            return (
-              nome.includes('UBS') || 
-              nome.includes('USF') || 
-              nome.includes('ESF') || 
-              nome.includes('UPA') || 
-              nome.includes('POSTO') || 
-              nome.includes('CLINICA') || 
-              nome.includes('POLICLINICA') ||
-              nome.includes('SAUDE')
-            );
-          })
-          .map((est, idx) => {
-            const nomeBruto = (est.nome_fantasia || est.nome_razao_social || '').trim();
-            const nomeFormatado = nomeBruto
-              .toLowerCase()
-              .replace(/(?:^|\s)\S/g, l => l.toUpperCase())
-              .replace(/\bUbs\b/g, 'UBS')
-              .replace(/\bUsf\b/g, 'USF')
-              .replace(/\bEsf\b/g, 'ESF')
-              .replace(/\bUpa\b/g, 'UPA');
-            return {
-              id: est.codigo_cnes || (1000 + idx),
-              nome: `${nomeFormatado} - Barra Mansa`,
-              usuario: `cnes.${est.codigo_cnes || idx}`,
-              senha: '123'
-            };
-          });
+        const unidadesSus = jsonCnes?.data || [];
 
         const nomesExistentes = new Set(listaFinal.map(p => p.nome.toLowerCase()));
         unidadesSus.forEach(u => {
           if (!nomesExistentes.has(u.nome.toLowerCase())) {
             nomesExistentes.add(u.nome.toLowerCase());
-            listaFinal.push(u);
+            listaFinal.push({
+              id: u.id,
+              nome: u.nome,
+              usuario: `cnes.${u.cnes}`,
+              senha: '123'
+            });
           }
         });
       }
     } catch (err) {
-      console.warn("API CNES indisponível no momento, mantendo lista local/banco:", err);
+      console.warn("Falha ao consultar rota CNES no servidor:", err);
     }
 
     setDbPostos(listaFinal);

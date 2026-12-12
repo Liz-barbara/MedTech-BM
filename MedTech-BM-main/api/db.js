@@ -10,7 +10,6 @@ const UNIDADES_REAIS_BM = [
   'UBS Nove de Abril - Barra Mansa',
   'UBS Colônia Santo Antônio - Barra Mansa',
   'UPA 24h - Barra Mansa',
-  'Santa Casa de Misericórdia - BM',
   'ESF Vila Nova - Barra Mansa',
   'ESF São Luiz - Barra Mansa',
   'ESF Jardim América - Barra Mansa',
@@ -33,10 +32,6 @@ const UNIDADES_REAIS_BM = [
   'ESF Amparo - Barra Mansa',
   'ESF Antônio Rocha - Barra Mansa',
   'ESF Floriano - Barra Mansa',
-  'Policlínica Municipal - Barra Mansa',
-  'CAPS II - Barra Mansa',
-  'CAPS AD - Barra Mansa',
-  'Hospital da Mulher - Barra Mansa'
 ];
 
 export default async function handler(req, res) {
@@ -52,11 +47,10 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
     const action = body.action || req.query?.action;
     const table = body.table || req.query?.table;
-    // Aceita tanto "data" quanto "payload" ou "values" enviados pelo front-end
     const rawData = body.data ?? body.payload ?? body.values ?? null;
     const match = body.match || body.where || null;
 
-    // ROTA PARA LISTAR TODAS AS UNIDADES DE BARRA MANSA
+    // 1. ROTA PARA LISTAR UNIDADES DE BARRA MANSA
     if (action === 'cnes_bm') {
       let unidadesCnes = [];
       try {
@@ -106,10 +100,10 @@ export default async function handler(req, res) {
       return res.status(200).json({ data: resultado, error: null });
     }
 
-    // OPERAÇÕES DO BANCO NEON
+    // 2. OPERAÇÕES DO BANCO NEON
     const databaseUrl = process.env.DATABASE_URL;
     if (!databaseUrl) {
-      return res.status(500).json({ error: { message: 'DATABASE_URL não configurada.' } });
+      return res.status(500).json({ error: { message: 'DATABASE_URL não configurada na Vercel.' } });
     }
 
     const sql = neon(databaseUrl);
@@ -121,8 +115,8 @@ export default async function handler(req, res) {
     }
 
     if (action === 'insert') {
-      if (!rawData) {
-        return res.status(400).json({ error: { message: 'Nenhum dado enviado para inserção.' } });
+      if (!rawData || typeof rawData !== 'object') {
+        return res.status(400).json({ error: { message: 'Payload vazio ou inválido.' } });
       }
 
       const registros = Array.isArray(rawData) ? rawData : [rawData];
@@ -141,28 +135,52 @@ export default async function handler(req, res) {
         if (!item || typeof item !== 'object') continue;
         const payload = { ...item };
 
-        // Garante que posto_id exista na tabela postos_saude antes de inserir em agendamentos
-        if (table === 'agendamentos' && payload.posto_id) {
-          try {
-            const checkPosto = await sql.query(`SELECT id FROM postos_saude WHERE id::text = $1`, [String(payload.posto_id)]);
-            const found = Array.isArray(checkPosto) ? checkPosto : (checkPosto?.rows || []);
-            if (found.length === 0) {
-              const nomePosto = payload.posto_nome || payload.posto || 'Unidade de Saúde - Barra Mansa';
-              const slug = nomePosto.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
-              try {
+        // Garante que posto_id exista em postos_saude antes de gravar em agendamentos
+        if (table === 'agendamentos') {
+          let postoValidoId = null;
+
+          if (payload.posto_id !== undefined && payload.posto_id !== null) {
+            try {
+              const checkPosto = await sql.query(
+                `SELECT id FROM postos_saude WHERE id::text = $1`,
+                [String(payload.posto_id)]
+              );
+              const found = Array.isArray(checkPosto) ? checkPosto : (checkPosto?.rows || []);
+              if (found[0]?.id !== undefined) postoValidoId = found[0].id;
+            } catch (_) {}
+          }
+
+          if (!postoValidoId) {
+            const nomePosto = payload.posto_nome || payload.posto || 'UBS Centro - Barra Mansa';
+            try {
+              const porNome = await sql.query(
+                `SELECT id FROM postos_saude WHERE LOWER(nome) = LOWER($1) LIMIT 1`,
+                [nomePosto]
+              );
+              const foundNome = Array.isArray(porNome) ? porNome : (porNome?.rows || []);
+              if (foundNome[0]?.id !== undefined) {
+                postoValidoId = foundNome[0].id;
+              } else {
+                const slug = nomePosto.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14) || 'unidade';
                 const novoPosto = await sql.query(
                   `INSERT INTO postos_saude (nome, usuario, senha) VALUES ($1, $2, $3) RETURNING id`,
                   [nomePosto, `posto.${slug}`, 'bm2026']
                 );
                 const novoRows = Array.isArray(novoPosto) ? novoPosto : (novoPosto?.rows || []);
-                if (novoRows[0]?.id) payload.posto_id = novoRows[0].id;
-              } catch (_) {
-                const primeiroPosto = await sql.query(`SELECT id FROM postos_saude LIMIT 1`);
-                const primRows = Array.isArray(primeiroPosto) ? primeiroPosto : (primeiroPosto?.rows || []);
-                if (primRows[0]?.id) payload.posto_id = primRows[0].id;
+                if (novoRows[0]?.id !== undefined) postoValidoId = novoRows[0].id;
               }
+            } catch (_) {
+              try {
+                const primeiro = await sql.query(`SELECT id FROM postos_saude LIMIT 1`);
+                const primRows = Array.isArray(primeiro) ? primeiro : (primeiro?.rows || []);
+                if (primRows[0]?.id !== undefined) postoValidoId = primRows[0].id;
+              } catch (_) {}
             }
-          } catch (_) {}
+          }
+
+          if (postoValidoId !== null) {
+            payload.posto_id = postoValidoId;
+          }
         }
 
         const filtrado = {};
@@ -190,7 +208,7 @@ export default async function handler(req, res) {
 
     if (action === 'update') {
       if (!rawData || typeof rawData !== 'object' || !match || typeof match !== 'object') {
-        return res.status(400).json({ error: { message: 'Dados ou filtro inválidos para atualização.' } });
+        return res.status(400).json({ error: { message: 'Dados inválidos para atualização.' } });
       }
       const keys = Object.keys(rawData);
       const values = Object.values(rawData);

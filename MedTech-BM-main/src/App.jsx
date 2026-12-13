@@ -25,7 +25,7 @@ function formatarDataBR(dataIsoOuDate) {
   
   const d = new Date(dataIsoOuDate);
   if (isNaN(d.getTime())) {
-    const partes = dataIsoOuDate.split('-');
+    const partes = String(dataIsoOuDate).split('-');
     if (partes.length === 3) return `${partes[2]}/${partes[1]}/${partes[0]}`;
     return dataIsoOuDate;
   }
@@ -113,7 +113,7 @@ export default function App() {
     fetchExamesneonDb();
   }, []);
 
-// PUXA POSTOS DO BANCO NEON + TODAS AS UNIDADES PÚBLICAS DE BARRA MANSA VIA SERVIDOR (/api/db)
+  // PUXA POSTOS DO BANCO NEON + TODAS AS UNIDADES PÚBLICAS DE BARRA MANSA VIA SERVIDOR (/api/db)
   async function fetchPostosUnificados() {
     let listaFinal = [...UNIDADES_FALLBACK];
 
@@ -356,7 +356,7 @@ export default function App() {
           email: formCitizen.email || `${formCitizen.cpf}@medtech.bm`,
           senha_hash: formCitizen.senha || '123456'
         }
-      ]).select().single();
+      ]);
 
       if (error) throw error;
       
@@ -486,33 +486,50 @@ export default function App() {
     alert('Cancelado com sucesso!');
   };
 
+  // ASSISTENTE IA INTELIGENTE (RESPONDE DÚVIDAS DO SISTEMA E SUGERE ATENDIMENTO HUMANO)
   function gerarRespostaIA(pergunta) {
-  const txt = pergunta
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
+    const txt = pergunta
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
 
-  if (/(agend|marcar|consulta|exame)/.test(txt) && /(como|onde|fazer|quero|posso)/.test(txt)) {
-    return '🤖 **IA MedTech**: Para agendar, clique em **"Solicitar Agendamento"** no menu à esquerda, escolha a unidade de saúde de Barra Mansa, o tipo (Consulta ou Exame), a especialidade e o horário disponível na grade.';
-  }
-  if (/(exame|laudo|resultado|pdf|baixar)/.test(txt)) {
-    return '🤖 **IA MedTech**: Seus resultados ficam na aba **"Meus Exames"** no menu lateral. Quando o posto anexar o arquivo, o botão **"Baixar PDF"** aparecerá lá.';
-  }
-  if (/(status|confirm|presenca|aprovad|pendente|cancel)/.test(txt)) {
-    return '🤖 **IA MedTech**: Acesse **"Status e Confirmação"** no menu à esquerda para acompanhar se seu pedido está Pendente ou Aprovado e confirmar sua presença 1 dia antes.';
-  }
-  if (/(documento|cartao|sus|cpf|levar)/.test(txt)) {
-    return '🤖 **IA MedTech**: No dia do atendimento, leve **RG ou CNH com foto, CPF, Cartão do SUS** e o pedido médico (em caso de exames).';
-  }
-  if (/(horario|funcionamento|abre|fecha|endereco)/.test(txt)) {
-    return '🤖 **IA MedTech**: As UBSs de Barra Mansa funcionam geralmente de **segunda a sexta, das 07h às 17h** (a UPA 24h funciona todos os dias). Para horários específicos desta unidade, clique em **"Falar com o Posto"**.';
-  }
-  if (/(perfil|telefone|whatsapp|senha|notificac)/.test(txt)) {
-    return '🤖 **IA MedTech**: Você pode atualizar seu telefone/WhatsApp e ver avisos na aba **"Meu Perfil / Notificações"** no menu à esquerda.';
+    if (/(agend|marcar|consulta|exame)/.test(txt) && /(como|onde|fazer|quero|posso)/.test(txt)) {
+      return '🤖 IA MedTech: Para agendar, clique em "Solicitar Agendamento" no menu à esquerda, escolha a unidade de saúde de Barra Mansa, o tipo (Consulta ou Exame), a especialidade e o horário disponível na grade.';
+    }
+    if (/(exame|laudo|resultado|pdf|baixar)/.test(txt)) {
+      return '🤖 IA MedTech: Seus resultados ficam na aba "Meus Exames" no menu lateral. Quando o posto anexar o arquivo, o botão "Baixar PDF" aparecerá lá.';
+    }
+    if (/(status|confirm|presenca|aprovad|pendente|cancel)/.test(txt)) {
+      return '🤖 IA MedTech: Acesse "Status e Confirmação" no menu à esquerda para acompanhar se seu pedido está Pendente ou Aprovado e confirmar sua presença 1 dia antes.';
+    }
+    if (/(documento|cartao|sus|cpf|levar)/.test(txt)) {
+      return '🤖 IA MedTech: No dia do atendimento, leve RG ou CNH com foto, CPF, Cartão do SUS e o pedido médico (em caso de exames).';
+    }
+    if (/(horario|funcionamento|abre|fecha|endereco)/.test(txt)) {
+      return '🤖 IA MedTech: As UBSs de Barra Mansa funcionam geralmente de segunda a sexta, das 07h às 17h (a UPA 24h funciona todos os dias). Para horários específicos desta unidade, clique em "Falar com o Posto".';
+    }
+    if (/(perfil|telefone|whatsapp|senha|notificac)/.test(txt)) {
+      return '🤖 IA MedTech: Você pode atualizar seu telefone/WhatsApp na aba "Meu Perfil / Notificações" no menu à esquerda.';
+    }
+
+    return '🤖 IA MedTech: Essa é uma dúvida específica que precisa da equipe da unidade. Clique no botão laranja "Falar com o Posto" no canto superior direito para iniciar o atendimento humano.';
   }
 
-  return '🤖 **IA MedTech**: Essa é uma dúvida específica que precisa da equipe da unidade. Clique no botão laranja **"Falar com o Posto"** no canto superior direito para iniciar o atendimento humano pelo WhatsApp.';
-}
+  const handleOpcaoIA = (opcao, textoPergunta) => {
+    const dataHoraAtual = `${formatarDataBR(new Date().toISOString().split('T')[0])} às ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    let respostaIa = '';
+
+    if (opcao === 1) {
+      respostaIa = '🤖 IA MedTech: Para agendar, clique em "Solicitar Agendamento" no menu à esquerda, escolha o posto, o tipo (Consulta ou Exame), a especialidade e uma vaga disponível.';
+    } else if (opcao === 2) {
+      respostaIa = '🤖 IA MedTech: Seus laudos ficam na aba "Meus Exames". Quando a unidade anexar o PDF, você poderá baixar por lá.';
+    } else if (opcao === 3) {
+      respostaIa = '🤖 IA MedTech: As UBSs funcionam de segunda a sexta, das 07h às 17h. Para detalhes específicos da sua unidade, clique em "Falar com o Posto".';
+    } else if (opcao === 4) {
+      respostaIa = '🤖 IA MedTech: Leve documento oficial com foto (RG/CNH), CPF, Cartão Nacional do SUS e o pedido médico.';
+    } else {
+      respostaIa = gerarRespostaIA(textoPergunta);
+    }
 
     setMensagensChat(prev => [
       ...prev,
@@ -594,7 +611,7 @@ export default function App() {
     e.preventDefault();
     if (!solicitacao.gradeIdSelecionada) return alert('Selecione uma vaga.');
     
-    const gradeEscolhida = gradesDisponiveis.find(g => g.id === parseInt(solicitacao.gradeIdSelecionada));
+    const gradeEscolhida = gradesDisponiveis.find(g => String(g.id) === String(solicitacao.gradeIdSelecionada));
     const postoSelecionadoObj = dbPostos.find(p => p.nome === solicitacao.posto);
 
     let idCidadaoBanco = loggedUserData?.id;
@@ -1351,11 +1368,11 @@ export default function App() {
                     </form>
                   </div>
 
-                  <div className="max-h-[340px] overflow-y-auto overflow-x-auto pr-2">
-  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-[520px]">
-    {/* mantenha o .map das grades desta unidade aqui */}
-  </div>
-</div>
+                  <div className="border-t border-slate-800 pt-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <h3 className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
+                        <Filter className="w-4 h-4 text-emerald-400" /> Grades desta Unidade ({gradesDoPostoFiltradas.length})
+                      </h3>
 
                       <div className="flex flex-wrap items-center gap-2">
                         <select value={filtroGradeEspecialidade} onChange={e => setFiltroGradeEspecialidade(e.target.value)} className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-1.5">
@@ -1372,24 +1389,26 @@ export default function App() {
                     {gradesDoPostoFiltradas.length === 0 ? (
                       <p className="text-xs text-slate-500 text-center py-6">Nenhuma grade cadastrada para {loggedUserData?.unidade}.</p>
                     ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {gradesDoPostoFiltradas.map(g => (
-                          <div key={g.id} className="bg-slate-900/90 border border-slate-700 p-3.5 rounded-xl flex justify-between items-center">
-                            <div className="space-y-0.5">
-                              <p className="text-xs font-bold text-emerald-400">{g.especialidade} ({g.categoria})</p>
-                              <p className="text-xs text-slate-100 font-semibold">{formatarDataBR(g.data)} às {g.horario}h</p>
-                              <p className="text-[11px] text-slate-400">{g.medico}</p>
+                      <div className="max-h-[340px] overflow-y-auto overflow-x-auto pr-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-[520px]">
+                          {gradesDoPostoFiltradas.map(g => (
+                            <div key={g.id} className="bg-slate-900/90 border border-slate-700 p-3.5 rounded-xl flex justify-between items-center">
+                              <div className="space-y-0.5">
+                                <p className="text-xs font-bold text-emerald-400">{g.especialidade} ({g.categoria})</p>
+                                <p className="text-xs text-slate-100 font-semibold">{formatarDataBR(g.data)} às {g.horario}h</p>
+                                <p className="text-[11px] text-slate-400">{g.medico}</p>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold px-2 py-1 rounded-full">
+                                  {g.vagas} vagas
+                                </span>
+                                <button onClick={() => handleExcluirGrade(g.id)} className="text-rose-400 hover:text-rose-300 p-1">
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
                             </div>
-                            <div className="flex items-center gap-2">
-                              <span className="bg-emerald-950 text-emerald-400 border border-emerald-800 text-[10px] font-bold px-2 py-1 rounded-full">
-                                {g.vagas} vagas
-                              </span>
-                              <button onClick={() => handleExcluirGrade(g.id)} className="text-rose-400 hover:text-rose-300 p-1">
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1409,14 +1428,22 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {solicitacoesDoPosto.filter(a => a.status === 'Aprovado' && (!filtroDataAgenda || a.data === filtroDataAgenda)).map(item => (
-                      <div key={item.id} className="p-4 rounded-xl border-l-4 border-emerald-500 bg-emerald-950/30">
-                        <span className="text-xs font-mono text-slate-300 font-bold">{formatarDataBR(item.data)} às {item.horario}h</span>
-                        <h4 className="font-bold text-slate-100 text-base mt-1">{item.cidadao}</h4>
-                        <p className="text-xs text-slate-300">{item.especialidade}</p>
-                      </div>
-                    ))}
+                  <div className="max-h-[450px] overflow-y-auto pr-2 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {solicitacoesDoPosto
+                      .filter(a => {
+                        if (a.status !== 'Aprovado') return false;
+                        if (!filtroDataAgenda) return true;
+                        const dataItemBR = formatarDataBR(a.data);
+                        const dataFiltroBR = formatarDataBR(filtroDataAgenda);
+                        return dataItemBR === dataFiltroBR || String(a.data || '').includes(filtroDataAgenda);
+                      })
+                      .map(item => (
+                        <div key={item.id} className="p-4 rounded-xl border-l-4 border-emerald-500 bg-emerald-950/30">
+                          <span className="text-xs font-mono text-slate-300 font-bold">{formatarDataBR(item.data)} às {item.horario}h</span>
+                          <h4 className="font-bold text-slate-100 text-base mt-1">{item.cidadao}</h4>
+                          <p className="text-xs text-slate-300">{item.especialidade}</p>
+                        </div>
+                      ))}
                   </div>
                 </div>
               )}

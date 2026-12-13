@@ -1526,12 +1526,12 @@ export default function App() {
                   });
 
                 return (
-                  <div className="bg-[#1a1e24] rounded-xl border border-slate-800 p-6 space-y-6">
-                    <div>
-                      <h2 className="text-xl font-bold text-slate-100 mb-4 border-b border-slate-700 pb-3">
+                  <div className="bg-[#1a1e24] rounded-xl border border-slate-800 p-4 sm:p-6 flex flex-col max-h-[calc(100vh-115px)] overflow-y-auto space-y-5">
+                    <div className="shrink-0">
+                      <h2 className="text-lg sm:text-xl font-bold text-slate-100 mb-3 border-b border-slate-700 pb-2.5">
                         Upload de Laudo ({loggedUserData?.unidade})
                       </h2>
-                      <form onSubmit={handleUploadLaudo} className="space-y-4 max-w-xl">
+                      <form onSubmit={handleUploadLaudo} className="space-y-3 max-w-xl">
                         <div>
                           <input
                             type="text"
@@ -1560,7 +1560,7 @@ export default function App() {
                           ))}
                         </select>
 
-                        <div className="border-2 border-dashed border-slate-700 rounded-lg p-6 text-center bg-slate-900/50">
+                        <div className="border-2 border-dashed border-slate-700 rounded-lg p-4 text-center bg-slate-900/50">
                           <input
                             type="file"
                             accept=".pdf"
@@ -1569,7 +1569,7 @@ export default function App() {
                             className="hidden"
                           />
                           <label htmlFor="fileLaudo" className="cursor-pointer flex flex-col items-center">
-                            <Paperclip className="w-8 h-8 text-emerald-400 mb-2" />
+                            <Paperclip className="w-6 h-6 text-emerald-400 mb-1.5" />
                             <span className="text-xs text-slate-300 font-bold">
                               {novoLaudo.arquivoAnexado
                                 ? `PDF Anexado: ${novoLaudo.arquivoAnexado.name}`
@@ -1585,8 +1585,8 @@ export default function App() {
                     </div>
 
                     {/* HISTÓRICO DE LAUDOS ANEXADOS */}
-                    <div className="border-t border-slate-800 pt-5 space-y-4">
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="border-t border-slate-800 pt-4 flex flex-col flex-1 min-h-[220px] space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 shrink-0">
                         <h3 className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
                           <FileText className="w-4 h-4 text-emerald-400" /> Histórico de Laudos Anexados ({historicoExamesUnidade.length})
                         </h3>
@@ -1626,7 +1626,7 @@ export default function App() {
                           Nenhum laudo encontrado para os filtros selecionados.
                         </p>
                       ) : (
-                        <div className="max-h-[340px] overflow-y-auto overflow-x-auto rounded-lg border border-slate-800 pr-1">
+                        <div className="flex-1 max-h-[240px] overflow-y-auto overflow-x-auto rounded-lg border border-slate-800 pr-1">
                           <table className="w-full text-left text-xs sm:text-sm text-slate-300 min-w-[560px]">
                             <thead className="sticky top-0 bg-slate-800 z-10">
                               <tr className="border-b border-slate-700 text-xs">

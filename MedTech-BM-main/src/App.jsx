@@ -486,27 +486,33 @@ export default function App() {
     alert('Cancelado com sucesso!');
   };
 
-  // CHAT E IA
-  const handleOpcaoIA = (opcaoCodigo, textoPergunta) => {
-    let respostaIa = '';
-    const dataHoraAtual = `${formatarDataBR(new Date().toISOString().split('T')[0])} às ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  function gerarRespostaIA(pergunta) {
+  const txt = pergunta
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 
-    switch(opcaoCodigo) {
-      case 1:
-        respostaIa = '🤖 **IA MedTech - Agendamentos**: Escolha o Posto de Saúde desejado no menu, selecione a especialidade e escolha um dos horários liberados.';
-        break;
-      case 2:
-        respostaIa = '🤖 **IA MedTech - Laudos**: Na aba "Meus Exames", você encontra os laudos liberados para baixar em PDF.';
-        break;
-      case 3:
-        respostaIa = '🤖 **IA MedTech - Horários UBS**: As UBSs atendem de segunda a sexta, das 07h às 17h. As UPAs funcionam 24h.';
-        break;
-      case 4:
-        respostaIa = '🤖 **IA MedTech - Documentos**: Apresente RG, CPF, Comprovante de Residência e Cartão SUS.';
-        break;
-      default:
-        respostaIa = '🤖 **IA MedTech**: Dúvida recebida. Para atendimento humano direto com a equipe da unidade escolhida, clique em "Falar com o Posto".';
-    }
+  if (/(agend|marcar|consulta|exame)/.test(txt) && /(como|onde|fazer|quero|posso)/.test(txt)) {
+    return '🤖 **IA MedTech**: Para agendar, clique em **"Solicitar Agendamento"** no menu à esquerda, escolha a unidade de saúde de Barra Mansa, o tipo (Consulta ou Exame), a especialidade e o horário disponível na grade.';
+  }
+  if (/(exame|laudo|resultado|pdf|baixar)/.test(txt)) {
+    return '🤖 **IA MedTech**: Seus resultados ficam na aba **"Meus Exames"** no menu lateral. Quando o posto anexar o arquivo, o botão **"Baixar PDF"** aparecerá lá.';
+  }
+  if (/(status|confirm|presenca|aprovad|pendente|cancel)/.test(txt)) {
+    return '🤖 **IA MedTech**: Acesse **"Status e Confirmação"** no menu à esquerda para acompanhar se seu pedido está Pendente ou Aprovado e confirmar sua presença 1 dia antes.';
+  }
+  if (/(documento|cartao|sus|cpf|levar)/.test(txt)) {
+    return '🤖 **IA MedTech**: No dia do atendimento, leve **RG ou CNH com foto, CPF, Cartão do SUS** e o pedido médico (em caso de exames).';
+  }
+  if (/(horario|funcionamento|abre|fecha|endereco)/.test(txt)) {
+    return '🤖 **IA MedTech**: As UBSs de Barra Mansa funcionam geralmente de **segunda a sexta, das 07h às 17h** (a UPA 24h funciona todos os dias). Para horários específicos desta unidade, clique em **"Falar com o Posto"**.';
+  }
+  if (/(perfil|telefone|whatsapp|senha|notificac)/.test(txt)) {
+    return '🤖 **IA MedTech**: Você pode atualizar seu telefone/WhatsApp e ver avisos na aba **"Meu Perfil / Notificações"** no menu à esquerda.';
+  }
+
+  return '🤖 **IA MedTech**: Essa é uma dúvida específica que precisa da equipe da unidade. Clique no botão laranja **"Falar com o Posto"** no canto superior direito para iniciar o atendimento humano pelo WhatsApp.';
+}
 
     setMensagensChat(prev => [
       ...prev,

@@ -3,7 +3,7 @@ import {
   Calendar, Clock, FileText, MessageSquare, Send, CheckCircle, 
   Upload, Plus, Download, User, Building2, Phone, 
   Check, ArrowLeft, Eye, EyeOff, Save,
-  CalendarDays, Paperclip, Search, Trash2, Filter, Lock, ShieldCheck
+  CalendarDays, Paperclip, Search, Trash2, Filter, Lock, ShieldCheck, RefreshCw
 } from 'lucide-react';
 import { neonDb } from "../neonClient.js";
 
@@ -17,6 +17,24 @@ function MedTechLogo({ isLarge = false, forceWhiteBg = false }) {
       />
     </div>
   );
+}
+
+function formatarCPF(valor) {
+  const digits = String(valor || '').replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9, 11)}`;
+}
+
+function isCpfValido(valor) {
+  return String(valor || '').replace(/\D/g, '').length === 11;
+}
+
+function gerarDesafioCaptcha() {
+  const a = Math.floor(Math.random() * 9) + 1;
+  const b = Math.floor(Math.random() * 9) + 1;
+  return { a, b, soma: a + b };
 }
 
 function formatarDataBR(dataIsoOuDate) {
@@ -65,6 +83,27 @@ export default function App() {
   const [currentTab, setCurrentTab] = useState('solicitar');
 
   const [showPassword, setShowPassword] = useState(false);
+
+  // CAPTCHA (NÃO SOU UM ROBÔ) - CIDADÃO E POSTO
+  const [captchaCitizenDesafio, setCaptchaCitizenDesafio] = useState(() => gerarDesafioCaptcha());
+  const [captchaCitizenResposta, setCaptchaCitizenResposta] = useState('');
+  const [captchaCitizenChecked, setCaptchaCitizenChecked] = useState(false);
+
+  const [captchaAdminDesafio, setCaptchaAdminDesafio] = useState(() => gerarDesafioCaptcha());
+  const [captchaAdminResposta, setCaptchaAdminResposta] = useState('');
+  const [captchaAdminChecked, setCaptchaAdminChecked] = useState(false);
+
+  const resetCaptchaCitizen = () => {
+    setCaptchaCitizenDesafio(gerarDesafioCaptcha());
+    setCaptchaCitizenResposta('');
+    setCaptchaCitizenChecked(false);
+  };
+
+  const resetCaptchaAdmin = () => {
+    setCaptchaAdminDesafio(gerarDesafioCaptcha());
+    setCaptchaAdminResposta('');
+    setCaptchaAdminChecked(false);
+  };
 
   // ESTADOS SINCRONIZADOS COM NEON E API CNES
   const [dbCidadaos, setDbCidadaos] = useState([]);
@@ -187,7 +226,7 @@ export default function App() {
         const mapeados = data.map(c => ({
           id: c.id,
           nome: c.nome,
-          cpf: c.cpf,
+          cpf: formatarCPF(c.cpf),
           cartaoSus: c.cartao_sus || c.cartaoSus,
           telefone: c.telefone,
           email: c.email,
@@ -207,7 +246,7 @@ export default function App() {
       if (data) {
         setExames(data.map(ex => ({
           id: ex.id,
-          cpf: ex.cpf || '',
+          cpf: ex.cpf ? formatarCPF(ex.cpf) : '',
           cidadaoId: ex.cidadao_id,
           data: ex.data_exame || ex.criado_em,
           exame: ex.tipo_exame || ex.exame,
@@ -240,7 +279,7 @@ export default function App() {
             cidadaoId: a.cidadao_id,
             postoId: a.posto_id,
             cidadao: cid?.nome || 'Cidadão',
-            cpf: cid?.cpf || '',
+            cpf: cid?.cpf ? formatarCPF(cid.cpf) : '',
             cartaoSus: cid?.cartao_sus || cid?.cartaoSus || '',
             telefone: cid?.telefone || '',
             tipo: a.tipo || 'Consulta',
@@ -296,15 +335,24 @@ export default function App() {
     }
   };
 
-  // LOGIN CIDADÃO (SOMENTE CPF E SENHA)
+  // LOGIN CIDADÃO (SOMENTE CPF COM 11 DÍGITOS, SENHA E CAPTCHA)
   const handleLoginCitizen = async (e) => {
     e.preventDefault();
     const limparNumeros = (val) => (val || "").replace(/\D/g, "");
     const cpfDigitado = limparNumeros(formCitizen.cpf);
     const senhaDigitada = (formCitizen.senha || "").trim();
 
-    if (!cpfDigitado || !senhaDigitada) {
-      return alert("Preencha o CPF e a Senha.");
+    if (!isCpfValido(cpfDigitado)) {
+      return alert("Informe um CPF válido com exatamente 11 dígitos numéricos.");
+    }
+
+    if (!senhaDigitada) {
+      return alert("Preencha a Senha.");
+    }
+
+    if (!captchaCitizenChecked || Number(captchaCitizenResposta) !== captchaCitizenDesafio.soma) {
+      resetCaptchaCitizen();
+      return alert("Confirme o captcha 'Não sou um robô' respondendo a soma corretamente.");
     }
 
     try {
@@ -315,18 +363,20 @@ export default function App() {
       const encontrado = lista.find(u => limparNumeros(u.cpf) === cpfDigitado);
 
       if (!encontrado) {
+        resetCaptchaCitizen();
         return alert("CPF não cadastrado.");
       }
 
       const senhaBanco = String(encontrado.senha_hash || encontrado.senha || "").trim();
       if (senhaBanco && senhaBanco !== senhaDigitada) {
+        resetCaptchaCitizen();
         return alert("Senha incorreta.");
       }
 
       const userMapeado = {
         id: encontrado.id,
         nome: encontrado.nome,
-        cpf: encontrado.cpf,
+        cpf: formatarCPF(encontrado.cpf),
         cartaoSus: encontrado.cartao_sus || encontrado.cartaoSus,
         telefone: encontrado.telefone,
         email: encontrado.email,
@@ -334,12 +384,14 @@ export default function App() {
         notificacaoPref: encontrado.notificacao_pref || "whatsapp"
       };
 
+      resetCaptchaCitizen();
       setLoggedUserData(userMapeado);
       setCurrentUser("citizen");
       setCurrentTab("solicitar");
       await fetchAgendamentosneonDb();
       await fetchExamesneonDb();
     } catch (err) {
+      resetCaptchaCitizen();
       alert("Erro ao realizar login.");
     }
   };
@@ -347,6 +399,9 @@ export default function App() {
   // CADASTRO LIVRE DO CIDADÃO
   const handleRegisterCitizen = async (e) => {
     e.preventDefault();
+    if (!isCpfValido(formCitizen.cpf)) {
+      return alert("O CPF deve conter exatamente 11 dígitos numéricos.");
+    }
     if (!formCitizen.lgpdAceite) {
       setModalLgpdOpen(true);
       return;
@@ -356,10 +411,10 @@ export default function App() {
       const { error } = await neonDb.from('cidadaos').insert([
         { 
           nome: formCitizen.nome, 
-          cpf: formCitizen.cpf, 
+          cpf: formatarCPF(formCitizen.cpf), 
           cartao_sus: formCitizen.cartaoSus, 
           telefone: formCitizen.telefone, 
-          email: formCitizen.email || `${formCitizen.cpf}@medtech.bm`,
+          email: formCitizen.email || `${formCitizen.cpf.replace(/\D/g, '')}@medtech.bm`,
           senha_hash: formCitizen.senha || '123456'
         }
       ]);
@@ -369,15 +424,21 @@ export default function App() {
       await fetchCidadaosneonDb();
       alert('Cadastrado com sucesso!');
       setFormCitizen(prev => ({ ...prev, senha: '', lgpdAceite: false }));
+      resetCaptchaCitizen();
       setAuthMode('login');
     } catch (err) {
       alert('Erro ao cadastrar.');
     }
   };
 
-  // LOGIN EXCLUSIVO DO POSTO
+  // LOGIN EXCLUSIVO DO POSTO COM CAPTCHA
   const handleLoginAdmin = async (e) => {
     e.preventDefault();
+    if (!captchaAdminChecked || Number(captchaAdminResposta) !== captchaAdminDesafio.soma) {
+      resetCaptchaAdmin();
+      return alert("Confirme o captcha 'Não sou um robô' respondendo a soma corretamente.");
+    }
+
     try {
       const { data: postosBanco, error } = await neonDb.from('postos_saude').select('*');
       if (error) throw error;
@@ -388,9 +449,11 @@ export default function App() {
       );
 
       if (!posto) {
+        resetCaptchaAdmin();
         return alert('Usuário ou senha inválidos.');
       }
 
+      resetCaptchaAdmin();
       setLoggedUserData({
         id: posto.id,
         unidade: posto.nome,
@@ -403,6 +466,7 @@ export default function App() {
       await fetchCidadaosneonDb();
       await fetchExamesneonDb();
     } catch (err) {
+      resetCaptchaAdmin();
       alert('Erro ao acessar unidade.');
     }
   };
@@ -413,6 +477,8 @@ export default function App() {
     setLoggedUserData(null);
     setAuthMode('login');
     setFormAdmin({ usuario: '', senha: '' });
+    resetCaptchaCitizen();
+    resetCaptchaAdmin();
   };
 
   // APROVAR / REPROVAR NO NEON
@@ -596,19 +662,20 @@ export default function App() {
 
   const handleUploadLaudo = async (e) => {
     e.preventDefault();
-    if (!novoLaudo.cpf) return alert('Informe o CPF.');
+    if (!isCpfValido(novoLaudo.cpf)) return alert('Informe um CPF válido com 11 dígitos numéricos.');
     if (!novoLaudo.arquivoAnexado) return alert('Anexe o PDF.');
 
     const limparCpf = (v) => String(v || '').replace(/\D/g, '');
     const cpfLimpo = limparCpf(novoLaudo.cpf);
     const pacienteEncontrado = dbCidadaos.find(c => limparCpf(c.cpf) === cpfLimpo);
     const dataHojeISO = new Date().toISOString().split('T')[0];
+    const cpfFormatado = formatarCPF(novoLaudo.cpf);
 
     try {
       const { error } = await neonDb.from('exames').insert([
         {
           cidadao_id: pacienteEncontrado?.id || null,
-          cpf: novoLaudo.cpf.trim(),
+          cpf: cpfFormatado,
           tipo_exame: novoLaudo.tipoExame,
           local: loggedUserData?.unidade,
           data_exame: dataHojeISO,
@@ -622,7 +689,7 @@ export default function App() {
       console.warn('Falha ao persistir exame no Neon, mantendo localmente:', err);
       const novo = {
         id: Date.now(),
-        cpf: novoLaudo.cpf.trim(),
+        cpf: cpfFormatado,
         cidadaoId: pacienteEncontrado?.id || null,
         data: formatarDataBR(dataHojeISO),
         exame: novoLaudo.tipoExame,
@@ -766,7 +833,7 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div 
-                onClick={() => { setSelectedProfile('citizen'); setAuthMode('login'); }}
+                onClick={() => { setSelectedProfile('citizen'); setAuthMode('login'); resetCaptchaCitizen(); }}
                 className="bg-slate-800/80 hover:bg-slate-800 border-2 border-blue-600/40 hover:border-blue-500 rounded-2xl p-6 cursor-pointer transition-all flex flex-col items-center text-center group"
               >
                 <div className="bg-blue-600/20 p-4 rounded-2xl mb-4">
@@ -780,7 +847,7 @@ export default function App() {
               </div>
 
               <div 
-                onClick={() => { setSelectedProfile('admin'); setAuthMode('login'); }}
+                onClick={() => { setSelectedProfile('admin'); setAuthMode('login'); resetCaptchaAdmin(); }}
                 className="bg-slate-800/80 hover:bg-slate-800 border-2 border-emerald-600/40 hover:border-emerald-500 rounded-2xl p-6 cursor-pointer transition-all flex flex-col items-center text-center group"
               >
                 <div className="bg-emerald-600/20 p-4 rounded-2xl mb-4">
@@ -806,7 +873,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-4">
                   <div className="bg-blue-50 p-2.5 rounded-xl"><User className="w-6 h-6 text-[#0056b3]" /></div>
                   <div className="flex gap-2">
-                    <button onClick={() => setAuthMode('login')} className={`text-xs px-3 py-1.5 rounded-lg font-bold ${authMode === 'login' ? 'bg-[#0056b3] text-white' : 'text-slate-600'}`}>Login</button>
+                    <button onClick={() => { setAuthMode('login'); resetCaptchaCitizen(); }} className={`text-xs px-3 py-1.5 rounded-lg font-bold ${authMode === 'login' ? 'bg-[#0056b3] text-white' : 'text-slate-600'}`}>Login</button>
                     <button onClick={() => setAuthMode('register')} className={`text-xs px-3 py-1.5 rounded-lg font-bold ${authMode === 'register' ? 'bg-[#0056b3] text-white' : 'text-slate-600'}`}>Cadastrar</button>
                   </div>
                 </div>
@@ -814,13 +881,22 @@ export default function App() {
                 {authMode === 'login' ? (
                   <form onSubmit={handleLoginCitizen} className="space-y-4">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">CPF</label>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-slate-600">CPF</label>
+                        {formCitizen.cpf.length > 0 && (
+                          <span className={`text-[10px] font-bold ${isCpfValido(formCitizen.cpf) ? 'text-emerald-600' : 'text-amber-600'}`}>
+                            {formCitizen.cpf.replace(/\D/g, '').length}/11 dígitos
+                          </span>
+                        )}
+                      </div>
                       <input 
                         type="text" 
-                        placeholder="123.456.789-00" 
+                        inputMode="numeric"
+                        maxLength={14}
+                        placeholder="000.000.000-00" 
                         value={formCitizen.cpf} 
-                        onChange={e => setFormCitizen({...formCitizen, cpf: e.target.value})} 
-                        className="w-full border rounded-lg p-2.5 text-sm text-slate-800" 
+                        onChange={e => setFormCitizen({...formCitizen, cpf: formatarCPF(e.target.value)})} 
+                        className={`w-full border rounded-lg p-2.5 text-sm text-slate-800 outline-none ${formCitizen.cpf.length > 0 && !isCpfValido(formCitizen.cpf) ? 'border-amber-400' : 'border-slate-300'}`}
                         required 
                       />
                     </div>
@@ -840,14 +916,78 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                    <button type="submit" className="w-full bg-[#0056b3] hover:bg-blue-700 text-white font-bold py-3 rounded-lg text-sm transition">
+
+                    {/* CAPTCHA NÃO SOU UM ROBÔ - PACIENTE */}
+                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={captchaCitizenChecked}
+                            onChange={e => setCaptchaCitizenChecked(e.target.checked)}
+                            className="w-4 h-4 accent-[#0056b3] cursor-pointer"
+                            required
+                          />
+                          <span className="text-xs font-bold text-slate-700">Não sou um robô</span>
+                        </label>
+                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold">
+                          <ShieldCheck className="w-4 h-4 text-[#0056b3]" />
+                          <span>reCAPTCHA</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 pt-1 border-t border-slate-200/80">
+                        <span className="text-xs font-semibold text-slate-600">
+                          Resolva: <strong className="text-slate-900">{captchaCitizenDesafio.a} + {captchaCitizenDesafio.b} =</strong>
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          placeholder="?"
+                          value={captchaCitizenResposta}
+                          onChange={e => setCaptchaCitizenResposta(e.target.value)}
+                          className="w-16 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-center text-slate-800 bg-white outline-none"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={resetCaptchaCitizen}
+                          title="Gerar novo desafio"
+                          className="ml-auto text-slate-400 hover:text-[#0056b3] p-1"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <button 
+                      type="submit" 
+                      disabled={!isCpfValido(formCitizen.cpf) || !captchaCitizenChecked || Number(captchaCitizenResposta) !== captchaCitizenDesafio.soma}
+                      className="w-full bg-[#0056b3] hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold py-3 rounded-lg text-sm transition"
+                    >
                       ENTRAR NO SISTEMA
                     </button>
                   </form>
                 ) : (
                   <form onSubmit={handleRegisterCitizen} className="space-y-3">
                     <input type="text" placeholder="Nome Completo" value={formCitizen.nome} onChange={e => setFormCitizen({...formCitizen, nome: e.target.value})} className="w-full border rounded-lg p-2 text-sm text-slate-800" required />
-                    <input type="text" placeholder="CPF" value={formCitizen.cpf} onChange={e => setFormCitizen({...formCitizen, cpf: e.target.value})} className="w-full border rounded-lg p-2 text-sm text-slate-800" required />
+                    <div>
+                      <input 
+                        type="text" 
+                        inputMode="numeric"
+                        maxLength={14}
+                        placeholder="CPF (000.000.000-00)" 
+                        value={formCitizen.cpf} 
+                        onChange={e => setFormCitizen({...formCitizen, cpf: formatarCPF(e.target.value)})} 
+                        className="w-full border rounded-lg p-2 text-sm text-slate-800" 
+                        required 
+                      />
+                      {formCitizen.cpf.length > 0 && (
+                        <p className={`text-[10px] mt-0.5 font-bold ${isCpfValido(formCitizen.cpf) ? 'text-emerald-600' : 'text-amber-600'}`}>
+                          {isCpfValido(formCitizen.cpf) ? 'CPF completo (11 dígitos)' : `Digite os 11 dígitos (${formCitizen.cpf.replace(/\D/g, '').length}/11)`}
+                        </p>
+                      )}
+                    </div>
                     <input type="text" placeholder="Cartão SUS" value={formCitizen.cartaoSus} onChange={e => setFormCitizen({...formCitizen, cartaoSus: e.target.value})} className="w-full border rounded-lg p-2 text-sm text-slate-800" required />
                     <input type="text" placeholder="WhatsApp (DDD+Número)" value={formCitizen.telefone} onChange={e => setFormCitizen({...formCitizen, telefone: e.target.value})} className="w-full border rounded-lg p-2 text-sm text-slate-800" required />
                     <div className="relative">
@@ -878,9 +1018,9 @@ export default function App() {
 
                     <button 
                       type="submit" 
-                      disabled={!formCitizen.lgpdAceite}
+                      disabled={!formCitizen.lgpdAceite || !isCpfValido(formCitizen.cpf)}
                       className={`w-full font-bold py-2.5 rounded-lg text-sm transition ${
-                        formCitizen.lgpdAceite 
+                        formCitizen.lgpdAceite && isCpfValido(formCitizen.cpf)
                           ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow cursor-pointer' 
                           : 'bg-slate-300 text-slate-500 cursor-not-allowed'
                       }`}
@@ -892,7 +1032,7 @@ export default function App() {
               </div>
             )}
 
-            {/* POSTO DE SAÚDE: SOMENTE LOGIN */}
+            {/* POSTO DE SAÚDE: SOMENTE LOGIN + CAPTCHA */}
             {selectedProfile === 'admin' && (
               <div className="bg-[#1a1e24] rounded-2xl p-6 shadow-2xl border-t-8 border-emerald-600 text-slate-100">
                 <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-800">
@@ -933,7 +1073,55 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-lg text-sm shadow">
+
+                  {/* CAPTCHA NÃO SOU UM ROBÔ - POSTO DE SAÚDE */}
+                  <div className="bg-slate-900/90 border border-slate-700 rounded-xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={captchaAdminChecked}
+                          onChange={e => setCaptchaAdminChecked(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-500 cursor-pointer"
+                          required
+                        />
+                        <span className="text-xs font-bold text-slate-200">Não sou um robô</span>
+                      </label>
+                      <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold">
+                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                        <span>reCAPTCHA</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1.5 border-t border-slate-800">
+                      <span className="text-xs font-semibold text-slate-400">
+                        Resolva: <strong className="text-slate-100">{captchaAdminDesafio.a} + {captchaAdminDesafio.b} =</strong>
+                      </span>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        placeholder="?"
+                        value={captchaAdminResposta}
+                        onChange={e => setCaptchaAdminResposta(e.target.value)}
+                        className="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-center text-slate-100 outline-none"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={resetCaptchaAdmin}
+                        title="Gerar novo desafio"
+                        className="ml-auto text-slate-400 hover:text-emerald-400 p-1"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <button 
+                    type="submit" 
+                    disabled={!captchaAdminChecked || Number(captchaAdminResposta) !== captchaAdminDesafio.soma}
+                    className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold py-3 rounded-lg text-sm shadow transition"
+                  >
                     ENTRAR NA UNIDADE
                   </button>
                 </form>
@@ -1031,7 +1219,7 @@ export default function App() {
               <div className="pb-3 mb-2 border-b">
                 <p className="text-xs text-slate-500">Paciente</p>
                 <p className="text-sm font-bold text-slate-800">{loggedUserData?.nome}</p>
-                <p className="text-[11px] text-slate-500">CPF: {loggedUserData?.cpf}</p>
+                <p className="text-[11px] text-slate-500">CPF: {formatarCPF(loggedUserData?.cpf)}</p>
               </div>
 
               <button onClick={() => setCurrentTab('solicitar')} className={`w-full text-left px-4 py-2.5 rounded-lg text-sm font-medium flex items-center gap-2 ${currentTab === 'solicitar' ? 'bg-blue-50 text-[#0056b3] font-bold border-l-4 border-[#0056b3]' : 'text-slate-600'}`}>
@@ -1283,7 +1471,7 @@ export default function App() {
                     <div className="grid grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">CPF (Fixo)</label>
-                        <input type="text" value={loggedUserData?.cpf || ''} disabled className="w-full bg-slate-100 border rounded-lg p-2.5 text-sm text-slate-500 cursor-not-allowed" />
+                        <input type="text" value={formatarCPF(loggedUserData?.cpf || '')} disabled className="w-full bg-slate-100 border rounded-lg p-2.5 text-sm text-slate-500 cursor-not-allowed" />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-600 mb-1">Cartão SUS (Fixo)</label>
@@ -1502,6 +1690,11 @@ export default function App() {
 
               {currentTab === 'upload' && (() => {
                 const limparCpf = (v) => String(v || '').replace(/\D/g, '');
+                const cpfUploadValido = isCpfValido(novoLaudo.cpf);
+                const pacienteUpload = cpfUploadValido
+                  ? dbCidadaos.find(c => limparCpf(c.cpf) === limparCpf(novoLaudo.cpf))
+                  : null;
+
                 const historicoExamesUnidade = exames
                   .filter(ex => !ex.local || ex.local === loggedUserData?.unidade)
                   .map(ex => {
@@ -1509,15 +1702,19 @@ export default function App() {
                       c => (ex.cidadaoId && String(c.id) === String(ex.cidadaoId)) ||
                            (ex.cpf && limparCpf(c.cpf) === limparCpf(ex.cpf))
                     );
+                    const cpfBruto = ex.cpf || cid?.cpf || '';
                     return {
                       ...ex,
-                      cpfExibicao: ex.cpf || cid?.cpf || 'Não informado',
+                      cpfExibicao: cpfBruto ? formatarCPF(cpfBruto) : 'Não informado',
                       nomePaciente: cid?.nome || 'Paciente não localizado no cadastro'
                     };
                   })
                   .filter(ex => {
-                    if (filtroExameCpf && !limparCpf(ex.cpfExibicao).includes(limparCpf(filtroExameCpf)) && !ex.cpfExibicao.toLowerCase().includes(filtroExameCpf.toLowerCase())) {
-                      return false;
+                    if (filtroExameCpf) {
+                      const filtroDigits = limparCpf(filtroExameCpf);
+                      const itemDigits = limparCpf(ex.cpfExibicao);
+                      if (filtroDigits && !itemDigits.includes(filtroDigits)) return false;
+                      if (!filtroDigits && !ex.cpfExibicao.toLowerCase().includes(filtroExameCpf.toLowerCase())) return false;
                     }
                     if (filtroExameTipo && ex.exame !== filtroExameTipo) {
                       return false;
@@ -1533,19 +1730,27 @@ export default function App() {
                       </h2>
                       <form onSubmit={handleUploadLaudo} className="space-y-3 max-w-xl">
                         <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="text-xs text-slate-400 font-semibold">CPF do Paciente</label>
+                            {novoLaudo.cpf.length > 0 && (
+                              <span className={`text-[10px] font-bold ${cpfUploadValido ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                {limparCpf(novoLaudo.cpf).length}/11 dígitos
+                              </span>
+                            )}
+                          </div>
                           <input
                             type="text"
-                            placeholder="CPF do Paciente"
+                            inputMode="numeric"
+                            maxLength={14}
+                            placeholder="000.000.000-00"
                             value={novoLaudo.cpf}
-                            onChange={e => setNovoLaudo({ ...novoLaudo, cpf: e.target.value })}
-                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100"
+                            onChange={e => setNovoLaudo({ ...novoLaudo, cpf: formatarCPF(e.target.value) })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100 outline-none"
                             required
                           />
-                          {novoLaudo.cpf.replace(/\D/g, '').length >= 11 && (
-                            <p className="text-xs mt-1 text-emerald-400 font-medium">
-                              Paciente:{' '}
-                              {dbCidadaos.find(c => limparCpf(c.cpf) === limparCpf(novoLaudo.cpf))?.nome ||
-                                'CPF não encontrado na base'}
+                          {cpfUploadValido && (
+                            <p className={`text-xs mt-1 font-medium ${pacienteUpload ? 'text-emerald-400' : 'text-amber-400'}`}>
+                              Paciente: {pacienteUpload?.nome || 'CPF não encontrado na base'}
                             </p>
                           )}
                         </div>
@@ -1578,7 +1783,11 @@ export default function App() {
                           </label>
                         </div>
 
-                        <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm transition">
+                        <button 
+                          type="submit" 
+                          disabled={!cpfUploadValido || !novoLaudo.arquivoAnexado}
+                          className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold py-2.5 rounded-lg text-sm transition"
+                        >
                           ENVIAR EXAME
                         </button>
                       </form>
@@ -1594,9 +1803,11 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-2">
                           <input
                             type="text"
+                            inputMode="numeric"
+                            maxLength={14}
                             placeholder="Buscar por CPF..."
                             value={filtroExameCpf}
-                            onChange={e => setFiltroExameCpf(e.target.value)}
+                            onChange={e => setFiltroExameCpf(formatarCPF(e.target.value))}
                             className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-1.5 w-36 outline-none"
                           />
                           <select
@@ -1679,7 +1890,7 @@ export default function App() {
                             className={`p-2.5 rounded-lg cursor-pointer border transition ${usuarioChatSelecionadoPosto === cidadao.cpf ? 'bg-slate-800 border-emerald-500' : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'}`}
                           >
                             <p className="text-xs font-bold text-slate-100 truncate">{cidadao.nome}</p>
-                            <p className="text-[10px] text-slate-400">{cidadao.cpf}</p>
+                            <p className="text-[10px] text-slate-400">{formatarCPF(cidadao.cpf)}</p>
                           </div>
                         ))
                       )}

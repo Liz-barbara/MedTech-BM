@@ -1351,11 +1351,11 @@ export default function App() {
                     </form>
                   </div>
 
-                  <div className="pt-4 border-t border-slate-800 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                        <Filter className="w-4 h-4 text-emerald-400" /> Grades desta Unidade ({gradesDoPostoFiltradas.length})
-                      </h3>
+                  <div className="max-h-[340px] overflow-y-auto overflow-x-auto pr-2">
+  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-[520px]">
+    {/* mantenha o .map das grades desta unidade aqui */}
+  </div>
+</div>
 
                       <div className="flex flex-wrap items-center gap-2">
                         <select value={filtroGradeEspecialidade} onChange={e => setFiltroGradeEspecialidade(e.target.value)} className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-1.5">

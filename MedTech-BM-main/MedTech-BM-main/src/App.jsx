@@ -1,11 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import ReCAPTCHA from 'react-google-recaptcha';
 import { 
   Calendar, Clock, FileText, MessageSquare, Send, CheckCircle, 
   Upload, Plus, Download, User, Building2, Phone, 
   Check, ArrowLeft, Eye, EyeOff, Save,
-  CalendarDays, Paperclip, Search, Trash2, Filter, Lock, ShieldCheck, RefreshCw
+  CalendarDays, Paperclip, Search, Trash2, Filter, Lock, ShieldCheck
 } from 'lucide-react';
 import { neonDb } from "../neonClient.js";
+
+// Usa a chave do seu .env (VITE_RECAPTCHA_SITE_KEY) ou a chave pública oficial de testes do Google
+const RECAPTCHA_SITE_KEY =
+  import.meta.env.VITE_RECAPTCHA_SITE_KEY || '6LdrykYuAAAAAOzhPnommrAv_n8vPfHwg9IxJ0Rj';
 
 function MedTechLogo({ isLarge = false, forceWhiteBg = false }) {
   return (
@@ -29,12 +34,6 @@ function formatarCPF(valor) {
 
 function isCpfValido(valor) {
   return String(valor || '').replace(/\D/g, '').length === 11;
-}
-
-function gerarDesafioCaptcha() {
-  const a = Math.floor(Math.random() * 9) + 1;
-  const b = Math.floor(Math.random() * 9) + 1;
-  return { a, b, soma: a + b };
 }
 
 function formatarDataBR(dataIsoOuDate) {
@@ -84,25 +83,24 @@ export default function App() {
 
   const [showPassword, setShowPassword] = useState(false);
 
-  // CAPTCHA (NÃO SOU UM ROBÔ) - CIDADÃO E POSTO
-  const [captchaCitizenDesafio, setCaptchaCitizenDesafio] = useState(() => gerarDesafioCaptcha());
-  const [captchaCitizenResposta, setCaptchaCitizenResposta] = useState('');
-  const [captchaCitizenChecked, setCaptchaCitizenChecked] = useState(false);
+  // GOOGLE RECAPTCHA OFICIAL (TOKEN + REF)
+  const [recaptchaCitizenToken, setRecaptchaCitizenToken] = useState(null);
+  const [recaptchaAdminToken, setRecaptchaAdminToken] = useState(null);
+  const recaptchaCitizenRef = useRef(null);
+  const recaptchaAdminRef = useRef(null);
 
-  const [captchaAdminDesafio, setCaptchaAdminDesafio] = useState(() => gerarDesafioCaptcha());
-  const [captchaAdminResposta, setCaptchaAdminResposta] = useState('');
-  const [captchaAdminChecked, setCaptchaAdminChecked] = useState(false);
-
-  const resetCaptchaCitizen = () => {
-    setCaptchaCitizenDesafio(gerarDesafioCaptcha());
-    setCaptchaCitizenResposta('');
-    setCaptchaCitizenChecked(false);
+  const resetRecaptchaCitizen = () => {
+    setRecaptchaCitizenToken(null);
+    if (recaptchaCitizenRef.current) {
+      recaptchaCitizenRef.current.reset();
+    }
   };
 
-  const resetCaptchaAdmin = () => {
-    setCaptchaAdminDesafio(gerarDesafioCaptcha());
-    setCaptchaAdminResposta('');
-    setCaptchaAdminChecked(false);
+  const resetRecaptchaAdmin = () => {
+    setRecaptchaAdminToken(null);
+    if (recaptchaAdminRef.current) {
+      recaptchaAdminRef.current.reset();
+    }
   };
 
   // ESTADOS SINCRONIZADOS COM NEON E API CNES
@@ -335,7 +333,7 @@ export default function App() {
     }
   };
 
-  // LOGIN CIDADÃO (SOMENTE CPF COM 11 DÍGITOS, SENHA E CAPTCHA)
+  // LOGIN CIDADÃO (CPF COM 11 DÍGITOS, SENHA E GOOGLE RECAPTCHA)
   const handleLoginCitizen = async (e) => {
     e.preventDefault();
     const limparNumeros = (val) => (val || "").replace(/\D/g, "");
@@ -350,9 +348,8 @@ export default function App() {
       return alert("Preencha a Senha.");
     }
 
-    if (!captchaCitizenChecked || Number(captchaCitizenResposta) !== captchaCitizenDesafio.soma) {
-      resetCaptchaCitizen();
-      return alert("Confirme o captcha 'Não sou um robô' respondendo a soma corretamente.");
+    if (!recaptchaCitizenToken) {
+      return alert("Marque a caixa 'Não sou um robô' do Google reCAPTCHA para continuar.");
     }
 
     try {
@@ -363,13 +360,13 @@ export default function App() {
       const encontrado = lista.find(u => limparNumeros(u.cpf) === cpfDigitado);
 
       if (!encontrado) {
-        resetCaptchaCitizen();
+        resetRecaptchaCitizen();
         return alert("CPF não cadastrado.");
       }
 
       const senhaBanco = String(encontrado.senha_hash || encontrado.senha || "").trim();
       if (senhaBanco && senhaBanco !== senhaDigitada) {
-        resetCaptchaCitizen();
+        resetRecaptchaCitizen();
         return alert("Senha incorreta.");
       }
 
@@ -384,14 +381,14 @@ export default function App() {
         notificacaoPref: encontrado.notificacao_pref || "whatsapp"
       };
 
-      resetCaptchaCitizen();
+      resetRecaptchaCitizen();
       setLoggedUserData(userMapeado);
       setCurrentUser("citizen");
       setCurrentTab("solicitar");
       await fetchAgendamentosneonDb();
       await fetchExamesneonDb();
     } catch (err) {
-      resetCaptchaCitizen();
+      resetRecaptchaCitizen();
       alert("Erro ao realizar login.");
     }
   };
@@ -424,19 +421,18 @@ export default function App() {
       await fetchCidadaosneonDb();
       alert('Cadastrado com sucesso!');
       setFormCitizen(prev => ({ ...prev, senha: '', lgpdAceite: false }));
-      resetCaptchaCitizen();
+      resetRecaptchaCitizen();
       setAuthMode('login');
     } catch (err) {
       alert('Erro ao cadastrar.');
     }
   };
 
-  // LOGIN EXCLUSIVO DO POSTO COM CAPTCHA
+  // LOGIN EXCLUSIVO DO POSTO COM GOOGLE RECAPTCHA
   const handleLoginAdmin = async (e) => {
     e.preventDefault();
-    if (!captchaAdminChecked || Number(captchaAdminResposta) !== captchaAdminDesafio.soma) {
-      resetCaptchaAdmin();
-      return alert("Confirme o captcha 'Não sou um robô' respondendo a soma corretamente.");
+    if (!recaptchaAdminToken) {
+      return alert("Marque a caixa 'Não sou um robô' do Google reCAPTCHA para continuar.");
     }
 
     try {
@@ -449,11 +445,11 @@ export default function App() {
       );
 
       if (!posto) {
-        resetCaptchaAdmin();
+        resetRecaptchaAdmin();
         return alert('Usuário ou senha inválidos.');
       }
 
-      resetCaptchaAdmin();
+      resetRecaptchaAdmin();
       setLoggedUserData({
         id: posto.id,
         unidade: posto.nome,
@@ -466,7 +462,7 @@ export default function App() {
       await fetchCidadaosneonDb();
       await fetchExamesneonDb();
     } catch (err) {
-      resetCaptchaAdmin();
+      resetRecaptchaAdmin();
       alert('Erro ao acessar unidade.');
     }
   };
@@ -477,8 +473,8 @@ export default function App() {
     setLoggedUserData(null);
     setAuthMode('login');
     setFormAdmin({ usuario: '', senha: '' });
-    resetCaptchaCitizen();
-    resetCaptchaAdmin();
+    resetRecaptchaCitizen();
+    resetRecaptchaAdmin();
   };
 
   // APROVAR / REPROVAR NO NEON
@@ -833,7 +829,7 @@ export default function App() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div 
-                onClick={() => { setSelectedProfile('citizen'); setAuthMode('login'); resetCaptchaCitizen(); }}
+                onClick={() => { setSelectedProfile('citizen'); setAuthMode('login'); resetRecaptchaCitizen(); }}
                 className="bg-slate-800/80 hover:bg-slate-800 border-2 border-blue-600/40 hover:border-blue-500 rounded-2xl p-6 cursor-pointer transition-all flex flex-col items-center text-center group"
               >
                 <div className="bg-blue-600/20 p-4 rounded-2xl mb-4">
@@ -847,7 +843,7 @@ export default function App() {
               </div>
 
               <div 
-                onClick={() => { setSelectedProfile('admin'); setAuthMode('login'); resetCaptchaAdmin(); }}
+                onClick={() => { setSelectedProfile('admin'); setAuthMode('login'); resetRecaptchaAdmin(); }}
                 className="bg-slate-800/80 hover:bg-slate-800 border-2 border-emerald-600/40 hover:border-emerald-500 rounded-2xl p-6 cursor-pointer transition-all flex flex-col items-center text-center group"
               >
                 <div className="bg-emerald-600/20 p-4 rounded-2xl mb-4">
@@ -873,7 +869,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-4">
                   <div className="bg-blue-50 p-2.5 rounded-xl"><User className="w-6 h-6 text-[#0056b3]" /></div>
                   <div className="flex gap-2">
-                    <button onClick={() => { setAuthMode('login'); resetCaptchaCitizen(); }} className={`text-xs px-3 py-1.5 rounded-lg font-bold ${authMode === 'login' ? 'bg-[#0056b3] text-white' : 'text-slate-600'}`}>Login</button>
+                    <button onClick={() => { setAuthMode('login'); resetRecaptchaCitizen(); }} className={`text-xs px-3 py-1.5 rounded-lg font-bold ${authMode === 'login' ? 'bg-[#0056b3] text-white' : 'text-slate-600'}`}>Login</button>
                     <button onClick={() => setAuthMode('register')} className={`text-xs px-3 py-1.5 rounded-lg font-bold ${authMode === 'register' ? 'bg-[#0056b3] text-white' : 'text-slate-600'}`}>Cadastrar</button>
                   </div>
                 </div>
@@ -917,52 +913,22 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* CAPTCHA NÃO SOU UM ROBÔ - PACIENTE */}
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                          <input
-                            type="checkbox"
-                            checked={captchaCitizenChecked}
-                            onChange={e => setCaptchaCitizenChecked(e.target.checked)}
-                            className="w-4 h-4 accent-[#0056b3] cursor-pointer"
-                            required
-                          />
-                          <span className="text-xs font-bold text-slate-700">Não sou um robô</span>
-                        </label>
-                        <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold">
-                          <ShieldCheck className="w-4 h-4 text-[#0056b3]" />
-                          <span>reCAPTCHA</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-1 border-t border-slate-200/80">
-                        <span className="text-xs font-semibold text-slate-600">
-                          Resolva: <strong className="text-slate-900">{captchaCitizenDesafio.a} + {captchaCitizenDesafio.b} =</strong>
-                        </span>
-                        <input
-                          type="number"
-                          inputMode="numeric"
-                          placeholder="?"
-                          value={captchaCitizenResposta}
-                          onChange={e => setCaptchaCitizenResposta(e.target.value)}
-                          className="w-16 border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-center text-slate-800 bg-white outline-none"
-                          required
-                        />
-                        <button
-                          type="button"
-                          onClick={resetCaptchaCitizen}
-                          title="Gerar novo desafio"
-                          className="ml-auto text-slate-400 hover:text-[#0056b3] p-1"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                    {/* GOOGLE RECAPTCHA OFICIAL - PACIENTE */}
+                    <div className="flex justify-center overflow-x-auto py-1">
+                      <ReCAPTCHA
+                        ref={recaptchaCitizenRef}
+                        sitekey={RECAPTCHA_SITE_KEY}
+                        theme="light"
+                        hl="pt-BR"
+                        onChange={(token) => setRecaptchaCitizenToken(token)}
+                        onExpired={() => setRecaptchaCitizenToken(null)}
+                        onErrored={() => setRecaptchaCitizenToken(null)}
+                      />
                     </div>
 
                     <button 
                       type="submit" 
-                      disabled={!isCpfValido(formCitizen.cpf) || !captchaCitizenChecked || Number(captchaCitizenResposta) !== captchaCitizenDesafio.soma}
+                      disabled={!isCpfValido(formCitizen.cpf) || !recaptchaCitizenToken}
                       className="w-full bg-[#0056b3] hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-bold py-3 rounded-lg text-sm transition"
                     >
                       ENTRAR NO SISTEMA
@@ -1032,7 +998,7 @@ export default function App() {
               </div>
             )}
 
-            {/* POSTO DE SAÚDE: SOMENTE LOGIN + CAPTCHA */}
+            {/* POSTO DE SAÚDE: SOMENTE LOGIN + GOOGLE RECAPTCHA */}
             {selectedProfile === 'admin' && (
               <div className="bg-[#1a1e24] rounded-2xl p-6 shadow-2xl border-t-8 border-emerald-600 text-slate-100">
                 <div className="flex items-center gap-3 mb-4 pb-3 border-b border-slate-800">
@@ -1074,52 +1040,22 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* CAPTCHA NÃO SOU UM ROBÔ - POSTO DE SAÚDE */}
-                  <div className="bg-slate-900/90 border border-slate-700 rounded-xl p-3 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <label className="flex items-center gap-2.5 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={captchaAdminChecked}
-                          onChange={e => setCaptchaAdminChecked(e.target.checked)}
-                          className="w-4 h-4 accent-emerald-500 cursor-pointer"
-                          required
-                        />
-                        <span className="text-xs font-bold text-slate-200">Não sou um robô</span>
-                      </label>
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold">
-                        <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                        <span>reCAPTCHA</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 pt-1.5 border-t border-slate-800">
-                      <span className="text-xs font-semibold text-slate-400">
-                        Resolva: <strong className="text-slate-100">{captchaAdminDesafio.a} + {captchaAdminDesafio.b} =</strong>
-                      </span>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        placeholder="?"
-                        value={captchaAdminResposta}
-                        onChange={e => setCaptchaAdminResposta(e.target.value)}
-                        className="w-16 bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs font-bold text-center text-slate-100 outline-none"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={resetCaptchaAdmin}
-                        title="Gerar novo desafio"
-                        className="ml-auto text-slate-400 hover:text-emerald-400 p-1"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                  {/* GOOGLE RECAPTCHA OFICIAL - POSTO DE SAÚDE */}
+                  <div className="flex justify-center overflow-x-auto py-1">
+                    <ReCAPTCHA
+                      ref={recaptchaAdminRef}
+                      sitekey={RECAPTCHA_SITE_KEY}
+                      theme="dark"
+                      hl="pt-BR"
+                      onChange={(token) => setRecaptchaAdminToken(token)}
+                      onExpired={() => setRecaptchaAdminToken(null)}
+                      onErrored={() => setRecaptchaAdminToken(null)}
+                    />
                   </div>
 
                   <button 
                     type="submit" 
-                    disabled={!captchaAdminChecked || Number(captchaAdminResposta) !== captchaAdminDesafio.soma}
+                    disabled={!recaptchaAdminToken}
                     className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-700 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold py-3 rounded-lg text-sm shadow transition"
                   >
                     ENTRAR NA UNIDADE

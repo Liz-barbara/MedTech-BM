@@ -1066,11 +1066,38 @@ export default function App() {
 
               {currentTab === 'fila' && (
                 <div className="bg-white rounded-xl shadow-sm border p-6">
-                  <h2 className="text-xl font-bold mb-4 border-b pb-3">Status e Confirmação de Presença</h2>
+                  <div className="flex items-center justify-between mb-4 border-b pb-3">
+                    <h2 className="text-xl font-bold">Status e Confirmação de Presença</h2>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('carrossel-status-fila')?.scrollBy({ left: -340, behavior: 'smooth' })}
+                        className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-sm"
+                        title="Anterior"
+                      >
+                        ◀
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => document.getElementById('carrossel-status-fila')?.scrollBy({ left: 340, behavior: 'smooth' })}
+                        className="px-3 py-1 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-sm"
+                        title="Próximo"
+                      >
+                        ▶
+                      </button>
+                    </div>
+                  </div>
                   
-                  <div className="space-y-4">
+                  <div
+                    id="carrossel-status-fila"
+                    className="flex gap-4 overflow-x-auto pb-3 scroll-smooth snap-x"
+                    style={{ scrollbarWidth: 'thin' }}
+                  >
                     {agendamentos.filter(a => a.cpf === loggedUserData?.cpf || a.cidadaoId === loggedUserData?.id).map(item => (
-                      <div key={item.id} className="p-4 rounded-xl border bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div
+                        key={item.id}
+                        className="min-w-[310px] max-w-[310px] h-[230px] shrink-0 snap-start p-4 rounded-xl border bg-slate-50 flex flex-col justify-between gap-2"
+                      >
                         <div>
                           <div className="flex items-center gap-2">
                             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${item.status === 'Aprovado' ? 'bg-emerald-100 text-emerald-800' : item.status === 'Recusado' ? 'bg-rose-100 text-rose-800' : 'bg-amber-100 text-amber-800'}`}>
@@ -1083,14 +1110,14 @@ export default function App() {
                           <p className="text-xs text-slate-600 font-medium">Unidade: {item.posto}</p>
 
                           {item.status === 'Recusado' && (
-                            <p className="text-xs text-rose-700 mt-2 bg-rose-50 p-2 rounded border border-rose-200">
-                              <strong>Motivo do Indeferimento:</strong> {item.motivoRecusado}
+                            <p className="text-[11px] text-rose-700 mt-2 bg-rose-50 p-1.5 rounded border border-rose-200 line-clamp-2">
+                              <strong>Motivo:</strong> {item.motivoRecusado}
                             </p>
                           )}
                         </div>
 
                         {item.status === 'Aprovado' && (
-                          <div className="bg-white p-3 rounded-lg border border-slate-200 flex flex-col gap-2 shrink-0">
+                          <div className="bg-white p-2.5 rounded-lg border border-slate-200 flex flex-col gap-1.5 shrink-0">
                             <p className="text-[11px] font-bold text-slate-700 text-center">Confirmar presença (1 dia antes)?</p>
                             
                             {item.confirmacaoCidadao === 'confirmado' ? (
@@ -1102,7 +1129,7 @@ export default function App() {
                                 Cancelado pelo Cidadão
                               </span>
                             ) : (
-                              <div className="flex gap-2">
+                              <div className="flex gap-2 justify-center">
                                 <button onClick={() => handleConfirmarPresencaCidadao(item.id)} className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-3 py-1.5 rounded font-bold transition">
                                   SIM, VOU
                                 </button>
@@ -1122,17 +1149,19 @@ export default function App() {
               {currentTab === 'exames' && (
                 <div className="bg-white rounded-xl shadow-sm border p-6">
                   <h2 className="text-xl font-bold mb-4 border-b pb-3">Laudos Disponíveis</h2>
-                  {exames.filter(e => e.cpf === loggedUserData?.cpf).map(ex => (
-                    <div key={ex.id} className="flex justify-between items-center p-4 bg-slate-50 rounded-lg border mb-2">
-                      <div>
-                        <h4 className="font-bold text-sm">{ex.exame}</h4>
-                        <p className="text-xs text-slate-500">{ex.local} • {formatarDataBR(ex.data)}</p>
+                  <div className="max-h-[380px] overflow-y-auto pr-2 space-y-2">
+                    {exames.filter(e => e.cpf === loggedUserData?.cpf).map(ex => (
+                      <div key={ex.id} className="flex justify-between items-center p-4 bg-slate-50 rounded-lg border">
+                        <div>
+                          <h4 className="font-bold text-sm">{ex.exame}</h4>
+                          <p className="text-xs text-slate-500">{ex.local} • {formatarDataBR(ex.data)}</p>
+                        </div>
+                        <button onClick={() => alert('Download iniciado!')} className="bg-[#0056b3] text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">
+                          <Download className="w-4 h-4" /> Baixar PDF
+                        </button>
                       </div>
-                      <button onClick={() => alert('Download iniciado!')} className="bg-[#0056b3] text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">
-                        <Download className="w-4 h-4" /> Baixar PDF
-                      </button>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               )}
 

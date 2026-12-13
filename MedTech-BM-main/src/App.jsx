@@ -21,18 +21,20 @@ function MedTechLogo({ isLarge = false, forceWhiteBg = false }) {
 
 function formatarDataBR(dataIsoOuDate) {
   if (!dataIsoOuDate) return '';
-  if (typeof dataIsoOuDate === 'string' && dataIsoOuDate.includes('/')) return dataIsoOuDate;
-  
-  const d = new Date(dataIsoOuDate);
-  if (isNaN(d.getTime())) {
-    const partes = String(dataIsoOuDate).split('-');
-    if (partes.length === 3) return `${partes[2]}/${partes[1]}/${partes[0]}`;
-    return dataIsoOuDate;
+  const str = String(dataIsoOuDate).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(str)) return str.slice(0, 10);
+
+  const matchIso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (matchIso) {
+    return `${matchIso[3]}/${matchIso[2]}/${matchIso[1]}`;
   }
-  
-  const dia = String(d.getDate()).padStart(2, '0');
-  const mes = String(d.getMonth() + 1).padStart(2, '0');
-  const ano = d.getFullYear();
+
+  const d = new Date(dataIsoOuDate);
+  if (isNaN(d.getTime())) return str;
+
+  const dia = String(d.getUTCDate()).padStart(2, '0');
+  const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const ano = d.getUTCFullYear();
   return `${dia}/${mes}/${ano}`;
 }
 
@@ -559,14 +561,14 @@ export default function App() {
 
   const handleSendChatPosto = (e) => {
     e.preventDefault();
-    if (!chatInput.trim()) return;
+    if (!chatInput.trim() || !usuarioChatSelecionadoPosto) return;
 
     const dataHoraAtual = `${formatarDataBR(new Date().toISOString().split('T')[0])} às ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 
     const novaMsg = {
       id: Date.now(),
       cpf: usuarioChatSelecionadoPosto,
-      nomeCidadao: dbCidadaos.find(c => c.cpf === usuarioChatSelecionadoPosto)?.nome || 'Cidadão',
+      nomeCidadao: pacientesComAtendimentoHumanoDoPosto.find(c => c.cpf === usuarioChatSelecionadoPosto)?.nome || 'Cidadão',
       postoDestino: loggedUserData.unidade,
       remetente: `Equipe - ${loggedUserData.unidade}`,
       texto: chatInput,
@@ -692,15 +694,25 @@ export default function App() {
     a => a.posto === loggedUserData?.unidade || (loggedUserData?.id && String(a.postoId) === String(loggedUserData.id))
   );
 
-  const pacientesComAtendimentoHumanoDoPosto = dbCidadaos.filter(cidadao => 
-    mensagensChat.some(m => m.cpf === cidadao.cpf && m.postoDestino === loggedUserData?.unidade && m.solicitouHumano)
+  const pacientesComAtendimentoHumanoDoPosto = Array.from(
+    new Map(
+      mensagensChat
+        .filter(m => m.postoDestino === loggedUserData?.unidade && m.solicitouHumano && m.cpf)
+        .map(m => [
+          m.cpf,
+          {
+            cpf: m.cpf,
+            nome: m.nomeCidadao || dbCidadaos.find(c => c.cpf === m.cpf)?.nome || 'Paciente'
+          }
+        ])
+    ).values()
   );
 
   const gradesDoPostoFiltradas = gradesDisponiveis.filter(g => {
     if (g.posto !== loggedUserData?.unidade) return false;
     if (filtroGradeEspecialidade && g.especialidade !== filtroGradeEspecialidade) return false;
     if (filtroGradeMedico && !g.medico?.toLowerCase().includes(filtroGradeMedico.toLowerCase())) return false;
-    if (filtroGradeData && g.data !== filtroGradeData) return false;
+    if (filtroGradeData && formatarDataBR(g.data) !== formatarDataBR(filtroGradeData)) return false;
     return true;
   });
 
@@ -1471,43 +1483,65 @@ export default function App() {
               )}
 
               {currentTab === 'chat_admin' && (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 h-[520px]">
-                  <div className="col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-3 overflow-y-auto space-y-2">
-                    <h4 className="text-xs font-bold text-slate-400 uppercase mb-3">Atendimento ({loggedUserData?.unidade})</h4>
-                    {pacientesComAtendimentoHumanoDoPosto.length === 0 ? (
-                      <p className="text-xs text-slate-500 text-center py-6">Nenhum paciente na fila desta unidade.</p>
-                    ) : (
-                      pacientesComAtendimentoHumanoDoPosto.map(cidadao => (
-                        <div 
-                          key={cidadao.cpf}
-                          onClick={() => setUsuarioChatSelecionadoPosto(cidadao.cpf)}
-                          className={`p-3 rounded-lg cursor-pointer border ${usuarioChatSelecionadoPosto === cidadao.cpf ? 'bg-slate-800 border-emerald-500' : 'bg-slate-950/60 border-slate-800'}`}
-                        >
-                          <p className="text-xs font-bold text-slate-100">{cidadao.nome}</p>
-                          <p className="text-[10px] text-slate-400">{cidadao.cpf}</p>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                <div className="bg-[#1a1e24] border border-slate-800 rounded-xl p-4">
+                  <h2 className="text-lg font-bold text-slate-100 mb-3 pb-2 border-b border-slate-800">
+                    Atendimento Humano ({loggedUserData?.unidade})
+                  </h2>
 
-                  <div className="col-span-1 md:col-span-2 bg-[#1a1e24] border border-slate-800 rounded-xl flex flex-col">
-                    <div className="p-3 border-b border-slate-800 bg-slate-900 rounded-t-xl">
-                      <p className="text-xs font-bold text-emerald-400">Atendendo: {dbCidadaos.find(c => c.cpf === usuarioChatSelecionadoPosto)?.nome || 'Selecione um paciente'}</p>
-                    </div>
-                    <div className="flex-1 p-4 overflow-y-auto space-y-3 text-sm">
-                      {mensagensChat.filter(m => m.cpf === usuarioChatSelecionadoPosto && m.postoDestino === loggedUserData?.unidade).map(m => (
-                        <div key={m.id} className={`flex ${m.remetente.includes('Equipe') ? 'justify-end' : 'justify-start'}`}>
-                          <div className={`max-w-[80%] p-3 rounded-xl ${m.remetente.includes('Equipe') ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-100'}`}>
-                            <p className="text-[10px] font-bold opacity-75">{m.remetente} • {m.dataHora}</p>
-                            <p className="mt-1">{m.texto}</p>
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 h-[480px] min-h-0">
+                    <div className="lg:col-span-1 bg-slate-900 border border-slate-800 rounded-xl p-3 overflow-y-auto max-h-[160px] lg:max-h-full space-y-2">
+                      <h4 className="text-xs font-bold text-slate-400 uppercase mb-2 sticky top-0 bg-slate-900 py-1">
+                        Fila de Pacientes ({pacientesComAtendimentoHumanoDoPosto.length})
+                      </h4>
+                      {pacientesComAtendimentoHumanoDoPosto.length === 0 ? (
+                        <p className="text-xs text-slate-500 text-center py-4">Nenhum paciente na fila desta unidade.</p>
+                      ) : (
+                        pacientesComAtendimentoHumanoDoPosto.map(cidadao => (
+                          <div 
+                            key={cidadao.cpf}
+                            onClick={() => setUsuarioChatSelecionadoPosto(cidadao.cpf)}
+                            className={`p-2.5 rounded-lg cursor-pointer border transition ${usuarioChatSelecionadoPosto === cidadao.cpf ? 'bg-slate-800 border-emerald-500' : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'}`}
+                          >
+                            <p className="text-xs font-bold text-slate-100 truncate">{cidadao.nome}</p>
+                            <p className="text-[10px] text-slate-400">{cidadao.cpf}</p>
                           </div>
-                        </div>
-                      ))}
+                        ))
+                      )}
                     </div>
-                    <form onSubmit={handleSendChatPosto} className="p-3 border-t border-slate-800 flex gap-2">
-                      <input type="text" placeholder="Digite sua resposta..." value={chatInput} onChange={e => setChatInput(e.target.value)} className="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 outline-none" />
-                      <button type="submit" className="bg-emerald-600 text-white px-4 py-2 rounded-lg text-sm"><Send className="w-4 h-4" /></button>
-                    </form>
+
+                    <div className="lg:col-span-2 bg-slate-950/60 border border-slate-800 rounded-xl flex flex-col min-h-0 overflow-hidden">
+                      <div className="p-3 border-b border-slate-800 bg-slate-900 shrink-0">
+                        <p className="text-xs font-bold text-emerald-400 truncate">
+                          Atendendo: {pacientesComAtendimentoHumanoDoPosto.find(c => c.cpf === usuarioChatSelecionadoPosto)?.nome || 'Selecione um paciente'}
+                        </p>
+                      </div>
+
+                      <div className="flex-1 p-4 overflow-y-auto space-y-3 text-sm min-h-0">
+                        {mensagensChat
+                          .filter(m => m.cpf === usuarioChatSelecionadoPosto && m.postoDestino === loggedUserData?.unidade)
+                          .map(m => (
+                            <div key={m.id} className={`flex ${m.remetente.includes('Equipe') ? 'justify-end' : 'justify-start'}`}>
+                              <div className={`max-w-[85%] p-3 rounded-xl break-words ${m.remetente.includes('Equipe') ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-100'}`}>
+                                <p className="text-[10px] font-bold opacity-75">{m.remetente} • {m.dataHora}</p>
+                                <p className="mt-1 text-xs sm:text-sm">{m.texto}</p>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
+
+                      <form onSubmit={handleSendChatPosto} className="p-3 border-t border-slate-800 bg-slate-900 flex gap-2 shrink-0">
+                        <input 
+                          type="text" 
+                          placeholder="Digite sua resposta..." 
+                          value={chatInput} 
+                          onChange={e => setChatInput(e.target.value)} 
+                          className="flex-1 min-w-0 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100 outline-none" 
+                        />
+                        <button type="submit" className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm shrink-0">
+                          <Send className="w-4 h-4" />
+                        </button>
+                      </form>
+                    </div>
                   </div>
                 </div>
               )}

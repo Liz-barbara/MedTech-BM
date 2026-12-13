@@ -1280,47 +1280,49 @@ export default function App() {
                   {solicitacoesDoPosto.length === 0 ? (
                     <p className="text-xs text-slate-400 text-center py-6">Nenhuma solicitação direcionada para esta unidade de saúde.</p>
                   ) : (
-                    <table className="w-full text-left text-sm text-slate-300">
-                      <thead>
-                        <tr className="bg-slate-800/60 border-b border-slate-700 text-xs">
-                          <th className="p-3">Paciente</th>
-                          <th className="p-3">Especialidade</th>
-                          <th className="p-3">Data/Hora</th>
-                          <th className="p-3">Confirmação</th>
-                          <th className="p-3 text-center">Ação</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-800">
-                        {solicitacoesDoPosto.map(item => (
-                          <tr key={item.id}>
-                            <td className="p-3 font-bold">{item.cidadao}</td>
-                            <td className="p-3">{item.especialidade}</td>
-                            <td className="p-3 text-xs text-emerald-400">{formatarDataBR(item.data)} às {item.horario}h</td>
-                            <td className="p-3">
-                              {item.confirmacaoCidadao === 'confirmado' ? (
-                                <span className="bg-emerald-950 text-emerald-400 text-xs px-2 py-0.5 rounded border border-emerald-800 font-bold">Confirmou Presença</span>
-                              ) : item.confirmacaoCidadao === 'desistiu' ? (
-                                <span className="bg-rose-950 text-rose-400 text-xs px-2 py-0.5 rounded border border-rose-800 font-bold">Desistiu</span>
-                              ) : (
-                                <span className="text-slate-500 text-xs">Aguardando</span>
-                              )}
-                            </td>
-                            <td className="p-3 text-center">
-                              {item.status === 'Pendente' ? (
-                                <div className="flex gap-1 justify-center">
-                                  <button onClick={() => handleAprovarSolicitacao(item)} className="bg-emerald-600 text-white px-2.5 py-1 rounded text-xs font-bold">Aprovar</button>
-                                  <button onClick={() => handleOpenModalRecusa(item.id)} className="bg-rose-600 text-white px-2.5 py-1 rounded text-xs font-bold">Recusar</button>
-                                </div>
-                              ) : item.status === 'Aprovado' ? (
-                                <button onClick={() => handleOpenModalRecusa(item.id)} className="bg-amber-600 text-white px-2.5 py-1 rounded text-xs font-bold">Alterar p/ Recusado</button>
-                              ) : (
-                                <button onClick={() => handleAprovarSolicitacao(item)} className="bg-emerald-600 text-white px-2.5 py-1 rounded text-xs font-bold">Re-Aprovar</button>
-                              )}
-                            </td>
+                    <div className="max-h-[450px] overflow-y-auto overflow-x-auto rounded-lg border border-slate-800 pr-1">
+                      <table className="w-full text-left text-sm text-slate-300">
+                        <thead className="sticky top-0 bg-slate-800 z-10">
+                          <tr className="border-b border-slate-700 text-xs">
+                            <th className="p-3">Paciente</th>
+                            <th className="p-3">Especialidade</th>
+                            <th className="p-3">Data/Hora</th>
+                            <th className="p-3">Confirmação</th>
+                            <th className="p-3 text-center">Ação</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800">
+                          {solicitacoesDoPosto.map(item => (
+                            <tr key={item.id}>
+                              <td className="p-3 font-bold">{item.cidadao}</td>
+                              <td className="p-3">{item.especialidade}</td>
+                              <td className="p-3 text-xs text-emerald-400">{formatarDataBR(item.data)} às {item.horario}h</td>
+                              <td className="p-3">
+                                {item.confirmacaoCidadao === 'confirmado' ? (
+                                  <span className="bg-emerald-950 text-emerald-400 text-xs px-2 py-0.5 rounded border border-emerald-800 font-bold">Confirmou Presença</span>
+                                ) : item.confirmacaoCidadao === 'desistiu' ? (
+                                  <span className="bg-rose-950 text-rose-400 text-xs px-2 py-0.5 rounded border border-rose-800 font-bold">Desistiu</span>
+                                ) : (
+                                  <span className="text-slate-500 text-xs">Aguardando</span>
+                                )}
+                              </td>
+                              <td className="p-3 text-center">
+                                {item.status === 'Pendente' ? (
+                                  <div className="flex gap-1 justify-center">
+                                    <button onClick={() => handleAprovarSolicitacao(item)} className="bg-emerald-600 text-white px-2.5 py-1 rounded text-xs font-bold">Aprovar</button>
+                                    <button onClick={() => handleOpenModalRecusa(item.id)} className="bg-rose-600 text-white px-2.5 py-1 rounded text-xs font-bold">Recusar</button>
+                                  </div>
+                                ) : item.status === 'Aprovado' ? (
+                                  <button onClick={() => handleOpenModalRecusa(item.id)} className="bg-amber-600 text-white px-2.5 py-1 rounded text-xs font-bold">Alterar p/ Recusado</button>
+                                ) : (
+                                  <button onClick={() => handleAprovarSolicitacao(item)} className="bg-emerald-600 text-white px-2.5 py-1 rounded text-xs font-bold">Re-Aprovar</button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               )}

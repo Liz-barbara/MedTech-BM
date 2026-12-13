@@ -87,6 +87,9 @@ export default function App() {
   const [filtroGradeMedico, setFiltroGradeMedico] = useState('');
   const [filtroGradeData, setFiltroGradeData] = useState('');
 
+  const [filtroExameCpf, setFiltroExameCpf] = useState('');
+  const [filtroExameTipo, setFiltroExameTipo] = useState('');
+
   const [modalRecusaOpen, setModalRecusaOpen] = useState(false);
   const [agendamentoRecusaId, setAgendamentoRecusaId] = useState(null);
   const [textoMotivoRecusa, setTextoMotivoRecusa] = useState('');
@@ -335,6 +338,7 @@ export default function App() {
       setCurrentUser("citizen");
       setCurrentTab("solicitar");
       await fetchAgendamentosneonDb();
+      await fetchExamesneonDb();
     } catch (err) {
       alert("Erro ao realizar login.");
     }
@@ -396,6 +400,8 @@ export default function App() {
       setCurrentTab('fila_admin');
       await fetchAgendamentosneonDb();
       await fetchGradesneonDb();
+      await fetchCidadaosneonDb();
+      await fetchExamesneonDb();
     } catch (err) {
       alert('Erro ao acessar unidade.');
     }
@@ -593,17 +599,40 @@ export default function App() {
     if (!novoLaudo.cpf) return alert('Informe o CPF.');
     if (!novoLaudo.arquivoAnexado) return alert('Anexe o PDF.');
 
-    const novo = {
-      id: Date.now(),
-      cpf: novoLaudo.cpf,
-      data: formatarDataBR(new Date().toISOString().split('T')[0]),
-      exame: novoLaudo.tipoExame,
-      local: loggedUserData?.unidade,
-      status: 'Pronto',
-      arquivo: novoLaudo.arquivoAnexado.name
-    };
+    const limparCpf = (v) => String(v || '').replace(/\D/g, '');
+    const cpfLimpo = limparCpf(novoLaudo.cpf);
+    const pacienteEncontrado = dbCidadaos.find(c => limparCpf(c.cpf) === cpfLimpo);
+    const dataHojeISO = new Date().toISOString().split('T')[0];
 
-    setExames([novo, ...exames]);
+    try {
+      const { error } = await neonDb.from('exames').insert([
+        {
+          cidadao_id: pacienteEncontrado?.id || null,
+          cpf: novoLaudo.cpf.trim(),
+          tipo_exame: novoLaudo.tipoExame,
+          local: loggedUserData?.unidade,
+          data_exame: dataHojeISO,
+          status: 'Pronto',
+          arquivo: novoLaudo.arquivoAnexado.name
+        }
+      ]);
+      if (error) throw error;
+      await fetchExamesneonDb();
+    } catch (err) {
+      console.warn('Falha ao persistir exame no Neon, mantendo localmente:', err);
+      const novo = {
+        id: Date.now(),
+        cpf: novoLaudo.cpf.trim(),
+        cidadaoId: pacienteEncontrado?.id || null,
+        data: formatarDataBR(dataHojeISO),
+        exame: novoLaudo.tipoExame,
+        local: loggedUserData?.unidade,
+        status: 'Pronto',
+        arquivo: novoLaudo.arquivoAnexado.name
+      };
+      setExames([novo, ...exames]);
+    }
+
     alert('Enviado com sucesso!');
     setNovoLaudo({ cpf: '', tipoExame: TIPOS_EXAMES[0], arquivoAnexado: null });
   };
@@ -1175,24 +1204,35 @@ export default function App() {
                 </div>
               )}
 
-              {currentTab === 'exames' && (
-                <div className="bg-white rounded-xl shadow-sm border p-6">
-                  <h2 className="text-xl font-bold mb-4 border-b pb-3">Laudos Disponíveis</h2>
-                  <div className="max-h-[380px] overflow-y-auto pr-2 space-y-2">
-                    {exames.filter(e => e.cpf === loggedUserData?.cpf).map(ex => (
-                      <div key={ex.id} className="flex justify-between items-center p-4 bg-slate-50 rounded-lg border">
-                        <div>
-                          <h4 className="font-bold text-sm">{ex.exame}</h4>
-                          <p className="text-xs text-slate-500">{ex.local} • {formatarDataBR(ex.data)}</p>
-                        </div>
-                        <button onClick={() => alert('Download iniciado!')} className="bg-[#0056b3] text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">
-                          <Download className="w-4 h-4" /> Baixar PDF
-                        </button>
-                      </div>
-                    ))}
+              {currentTab === 'exames' && (() => {
+                const limparCpf = (v) => String(v || '').replace(/\D/g, '');
+                const meusExames = exames.filter(
+                  e => (e.cpf && limparCpf(e.cpf) === limparCpf(loggedUserData?.cpf)) ||
+                       (e.cidadaoId && String(e.cidadaoId) === String(loggedUserData?.id))
+                );
+                return (
+                  <div className="bg-white rounded-xl shadow-sm border p-6">
+                    <h2 className="text-xl font-bold mb-4 border-b pb-3">Laudos Disponíveis</h2>
+                    <div className="max-h-[380px] overflow-y-auto pr-2 space-y-2">
+                      {meusExames.length === 0 ? (
+                        <p className="text-xs text-slate-500 text-center py-6">Nenhum laudo disponível no momento.</p>
+                      ) : (
+                        meusExames.map(ex => (
+                          <div key={ex.id} className="flex justify-between items-center p-4 bg-slate-50 rounded-lg border">
+                            <div>
+                              <h4 className="font-bold text-sm">{ex.exame}</h4>
+                              <p className="text-xs text-slate-500">{ex.local} • {formatarDataBR(ex.data)}</p>
+                            </div>
+                            <button onClick={() => alert('Download iniciado!')} className="bg-[#0056b3] text-white px-3 py-1.5 rounded-lg text-xs flex items-center gap-1">
+                              <Download className="w-4 h-4" /> Baixar PDF
+                            </button>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {currentTab === 'chat' && (
                 <div className="bg-white rounded-xl shadow-sm border flex flex-col h-[520px]">
@@ -1460,27 +1500,163 @@ export default function App() {
                 </div>
               )}
 
-              {currentTab === 'upload' && (
-                <div className="bg-[#1a1e24] rounded-xl border border-slate-800 p-6">
-                  <h2 className="text-xl font-bold text-slate-100 mb-4 border-b border-slate-700 pb-3">Upload de Laudo ({loggedUserData?.unidade})</h2>
-                  <form onSubmit={handleUploadLaudo} className="space-y-4 max-w-xl">
-                    <input type="text" placeholder="CPF do Paciente" value={novoLaudo.cpf} onChange={e => setNovoLaudo({...novoLaudo, cpf: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100" required />
-                    <select value={novoLaudo.tipoExame} onChange={e => setNovoLaudo({...novoLaudo, tipoExame: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100">
-                      {TIPOS_EXAMES.map((e, idx) => <option key={idx} value={e}>{e}</option>)}
-                    </select>
-                    <div className="border-2 border-dashed border-slate-700 rounded-lg p-6 text-center bg-slate-900/50">
-                      <input type="file" accept=".pdf" id="fileLaudo" onChange={e => setNovoLaudo({...novoLaudo, arquivoAnexado: e.target.files[0]})} className="hidden" />
-                      <label htmlFor="fileLaudo" className="cursor-pointer flex flex-col items-center">
-                        <Paperclip className="w-8 h-8 text-emerald-400 mb-2" />
-                        <span className="text-xs text-slate-300 font-bold">
-                          {novoLaudo.arquivoAnexado ? `PDF Anexado: ${novoLaudo.arquivoAnexado.name}` : 'Clique para Anexar o PDF do Exame'}
-                        </span>
-                      </label>
+              {currentTab === 'upload' && (() => {
+                const limparCpf = (v) => String(v || '').replace(/\D/g, '');
+                const historicoExamesUnidade = exames
+                  .filter(ex => !ex.local || ex.local === loggedUserData?.unidade)
+                  .map(ex => {
+                    const cid = dbCidadaos.find(
+                      c => (ex.cidadaoId && String(c.id) === String(ex.cidadaoId)) ||
+                           (ex.cpf && limparCpf(c.cpf) === limparCpf(ex.cpf))
+                    );
+                    return {
+                      ...ex,
+                      cpfExibicao: ex.cpf || cid?.cpf || 'Não informado',
+                      nomePaciente: cid?.nome || 'Paciente não localizado no cadastro'
+                    };
+                  })
+                  .filter(ex => {
+                    if (filtroExameCpf && !limparCpf(ex.cpfExibicao).includes(limparCpf(filtroExameCpf)) && !ex.cpfExibicao.toLowerCase().includes(filtroExameCpf.toLowerCase())) {
+                      return false;
+                    }
+                    if (filtroExameTipo && ex.exame !== filtroExameTipo) {
+                      return false;
+                    }
+                    return true;
+                  });
+
+                return (
+                  <div className="bg-[#1a1e24] rounded-xl border border-slate-800 p-6 space-y-6">
+                    <div>
+                      <h2 className="text-xl font-bold text-slate-100 mb-4 border-b border-slate-700 pb-3">
+                        Upload de Laudo ({loggedUserData?.unidade})
+                      </h2>
+                      <form onSubmit={handleUploadLaudo} className="space-y-4 max-w-xl">
+                        <div>
+                          <input
+                            type="text"
+                            placeholder="CPF do Paciente"
+                            value={novoLaudo.cpf}
+                            onChange={e => setNovoLaudo({ ...novoLaudo, cpf: e.target.value })}
+                            className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100"
+                            required
+                          />
+                          {novoLaudo.cpf.replace(/\D/g, '').length >= 11 && (
+                            <p className="text-xs mt-1 text-emerald-400 font-medium">
+                              Paciente:{' '}
+                              {dbCidadaos.find(c => limparCpf(c.cpf) === limparCpf(novoLaudo.cpf))?.nome ||
+                                'CPF não encontrado na base'}
+                            </p>
+                          )}
+                        </div>
+
+                        <select
+                          value={novoLaudo.tipoExame}
+                          onChange={e => setNovoLaudo({ ...novoLaudo, tipoExame: e.target.value })}
+                          className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm text-slate-100"
+                        >
+                          {TIPOS_EXAMES.map((e, idx) => (
+                            <option key={idx} value={e}>{e}</option>
+                          ))}
+                        </select>
+
+                        <div className="border-2 border-dashed border-slate-700 rounded-lg p-6 text-center bg-slate-900/50">
+                          <input
+                            type="file"
+                            accept=".pdf"
+                            id="fileLaudo"
+                            onChange={e => setNovoLaudo({ ...novoLaudo, arquivoAnexado: e.target.files[0] })}
+                            className="hidden"
+                          />
+                          <label htmlFor="fileLaudo" className="cursor-pointer flex flex-col items-center">
+                            <Paperclip className="w-8 h-8 text-emerald-400 mb-2" />
+                            <span className="text-xs text-slate-300 font-bold">
+                              {novoLaudo.arquivoAnexado
+                                ? `PDF Anexado: ${novoLaudo.arquivoAnexado.name}`
+                                : 'Clique para Anexar o PDF do Exame'}
+                            </span>
+                          </label>
+                        </div>
+
+                        <button type="submit" className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg text-sm transition">
+                          ENVIAR EXAME
+                        </button>
+                      </form>
                     </div>
-                    <button type="submit" className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-lg text-sm">ENVIAR EXAME</button>
-                  </form>
-                </div>
-              )}
+
+                    {/* HISTÓRICO DE LAUDOS ANEXADOS */}
+                    <div className="border-t border-slate-800 pt-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <h3 className="text-sm font-bold text-slate-200 flex items-center gap-1.5">
+                          <FileText className="w-4 h-4 text-emerald-400" /> Histórico de Laudos Anexados ({historicoExamesUnidade.length})
+                        </h3>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Buscar por CPF..."
+                            value={filtroExameCpf}
+                            onChange={e => setFiltroExameCpf(e.target.value)}
+                            className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-1.5 w-36 outline-none"
+                          />
+                          <select
+                            value={filtroExameTipo}
+                            onChange={e => setFiltroExameTipo(e.target.value)}
+                            className="bg-slate-900 border border-slate-700 text-slate-200 text-xs rounded-lg p-1.5 outline-none"
+                          >
+                            <option value="">Todos os Exames</option>
+                            {TIPOS_EXAMES.map((tipo, idx) => (
+                              <option key={idx} value={tipo}>{tipo}</option>
+                            ))}
+                          </select>
+                          {(filtroExameCpf || filtroExameTipo) && (
+                            <button
+                              type="button"
+                              onClick={() => { setFiltroExameCpf(''); setFiltroExameTipo(''); }}
+                              className="bg-slate-700 hover:bg-slate-600 text-white text-xs px-2.5 py-1.5 rounded-lg font-bold"
+                            >
+                              Limpar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {historicoExamesUnidade.length === 0 ? (
+                        <p className="text-xs text-slate-500 text-center py-6">
+                          Nenhum laudo encontrado para os filtros selecionados.
+                        </p>
+                      ) : (
+                        <div className="max-h-[340px] overflow-y-auto overflow-x-auto rounded-lg border border-slate-800 pr-1">
+                          <table className="w-full text-left text-xs sm:text-sm text-slate-300 min-w-[560px]">
+                            <thead className="sticky top-0 bg-slate-800 z-10">
+                              <tr className="border-b border-slate-700 text-xs">
+                                <th className="p-3">Paciente</th>
+                                <th className="p-3">CPF</th>
+                                <th className="p-3">Tipo de Exame</th>
+                                <th className="p-3">Data</th>
+                                <th className="p-3">Arquivo</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-800">
+                              {historicoExamesUnidade.map(ex => (
+                                <tr key={ex.id} className="hover:bg-slate-900/50">
+                                  <td className="p-3 font-bold text-slate-100">{ex.nomePaciente}</td>
+                                  <td className="p-3 font-mono text-xs text-slate-400">{ex.cpfExibicao}</td>
+                                  <td className="p-3 text-emerald-400 font-medium">{ex.exame}</td>
+                                  <td className="p-3 text-xs text-slate-400">{formatarDataBR(ex.data)}</td>
+                                  <td className="p-3 text-xs text-slate-300 truncate max-w-[160px]" title={ex.arquivo}>
+                                    {ex.arquivo || 'laudo.pdf'}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {currentTab === 'chat_admin' && (
                 <div className="bg-[#1a1e24] border border-slate-800 rounded-xl p-4">
